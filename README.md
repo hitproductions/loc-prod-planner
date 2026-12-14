@@ -112,9 +112,8 @@ of the booking it is (**Dub · wk 2/3**). A key above the grid explains the colo
   "This week" and "Next free week" at the top; free weeks in a row fold into one line.
 - **Week**: one week, every engineer down the page with that week's projects beside them
   ("Edit · week 2 of 3"); arrows, a strip of weeks, or a sideways swipe to change week.
-- **Overview**: every engineer across, weeks down, months at a glance; colour by phase, a
-  number when someone has more than one project, red when over the limit. Tap a week to open it.
-- **Projects**: each project a bar across twelve weeks with who is on it, deadline marked.
+- **Grid**: the desktop Engineers grid, scrolling both ways with the names and weeks pinned;
+  your own column first, marked red. Opens on this week.
 
 Past weeks are faded everywhere. The desktop grid is unchanged.
 
