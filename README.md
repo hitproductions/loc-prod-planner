@@ -106,6 +106,11 @@ Each booking is a taller box that says what it is: the project, the phase and wh
 of the booking it is (**Dub · wk 2/3**). A key above the grid explains the colours,
 "4 at once" (over the limit) and "By hand".
 
+**On a phone** the engineer view shows one week at a time: every engineer down the page with
+that week's projects beside them ("Edit · week 2 of 3"), arrows and a strip of weeks to jump
+with, and a sideways swipe to step a week. Past weeks are faded and anyone over the limit is
+flagged ("4 at once"). The desktop grid is unchanged.
+
 Hovering a cell highlights its row *and* marks its column — the week header turns red
 and a hairline runs down it. Useful when you're twenty rows down and need to know which
 week you're looking at.

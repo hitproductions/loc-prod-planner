@@ -64,7 +64,7 @@ if (
   BOOT.session.logout_path
 ) {
   const who = BOOT.session.login || '';
-  if (who) bits.push(`<span class="pill" title="${esc(who)}">${esc(who.split('@')[0])}</span>`);
+  if (who) bits.push(`<span class="pill who" title="${esc(who)}">${esc(who.split('@')[0])}</span>`);
   bits.push(
     '<button class="btn small" id="logout" title="Sign out of Production Planner">' +
     'Logout</button>'
@@ -332,11 +332,134 @@ let SHOW_FINISHED = false;
 function renderSchedule() {
   const d = SCHED;
   if (d.empty) return '<div class="loading">No bookings yet.</div>';
+  if (isPhone() && d.mode === 'engineer') return renderPhoneWeek();
   if (d.clipped) return scheduleBar() +
     '<div class="loading">No weeks in that range. Widen it or press All.</div>';
   let h = scheduleBar();
   h += d.mode === 'project' ? renderProjectGrid() : renderEngineerGrid();
   return h;
+}
+
+// ---------------------------------------------------------------- phone: one week at a time
+// Engineers read the schedule on their phones (Tara, 2026-12-14). Nine 150px columns cannot
+// fit one, so below 700px the Schedule is a single week: every engineer down the page with
+// that week's projects beside them, a strip of weeks to jump with, and a swipe to step. The
+// desktop grid is untouched. Only view.html (the engineer view) asks a phone for its real
+// width, so the planners' page looks as it always has on a phone.
+const PHONE_Q = matchMedia('(max-width: 700px)');
+const isPhone = () => PHONE_Q.matches;
+let PW = null;                         // the week shown: an index into SCHED.weeks
+const PH_ORDER = { Dub: 0, Edit: 1, Mix: 2 };
+const PH_VAR = { Dub: 'var(--dub)', Edit: 'var(--edit)', Mix: 'var(--mix)' };
+const CHEVRON = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>`;
+
+// The phone always shows Engineers over the whole book; a desktop choice of Projects mode or a
+// quarter range would otherwise leave it with nothing to show.
+PHONE_Q.addEventListener('change', () => {
+  if (!BOOT || !SCHED) return;
+  if (isPhone() && (MODE !== 'engineer' || RANGE.from || RANGE.to)) {
+    MODE = 'engineer'; RANGE = { from: null, to: null }; loadSchedule();
+  } else paint();
+});
+
+const isoPlus = (iso, days) => new Date(Date.parse(iso + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+function weekRange(start) {
+  const a = new Date(start + 'T00:00:00Z'), b = new Date(isoPlus(start, 6) + 'T00:00:00Z');
+  return a.getUTCMonth() === b.getUTCMonth()
+    ? `${a.getUTCDate()} \u2013 ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`
+    : `${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]} \u2013 ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`;
+}
+function weeksFromNow(start) {
+  const k = Math.round((Date.parse(start) - Date.parse(BOOT.today_week)) / (7 * 86400000));
+  return k === 0 ? 'This week' : k === 1 ? 'Next week' : k === -1 ? 'Last week'
+    : k > 0 ? `In ${k} weeks` : `${-k} weeks ago`;
+}
+
+function renderPhoneWeek() {
+  const d = SCHED, n = d.weeks.length;
+  if (PW === null || PW >= n) {
+    const t = d.weeks.findIndex(w => w.start >= BOOT.today_week);
+    PW = t < 0 ? n - 1 : t;
+  }
+  const w = d.weeks[PW], end = isoPlus(w.start, 6), lim = BOOT.limit || 1;
+  const isNow = w.start === BOOT.today_week, isPast = w.start < BOOT.today_week;
+  const reserve = new Set((BOOT.roster || []).filter(e => /^yes$/i.test(String(e.overflow_only || ''))).map(e => e.name));
+  const due = {}; (BOOT.projects || []).forEach(p => { if (p.deadline) due[p.title] = p.deadline; });
+
+  let strip = '', lastMonth = null;
+  d.weeks.forEach((x, i) => {
+    const dt = new Date(x.start + 'T00:00:00Z'), m = dt.getUTCMonth();
+    const cls = [i === PW ? 'on' : '', x.start === BOOT.today_week ? 'now' : '', x.start < BOOT.today_week ? 'past' : ''].filter(Boolean).join(' ');
+    strip += `<button type="button" data-i="${i}"${cls ? ` class="${cls}"` : ''} aria-label="Week of ${esc(shortDate(x.start, true))}"` +
+      `${i === PW ? ' aria-current="true"' : ''}>${dt.getUTCDate()}<small>${m !== lastMonth ? MONTHS[m] : '&nbsp;'}</small></button>`;
+    lastMonth = m;
+  });
+
+  const rows = d.labels.map((name, ri) => {
+    const c = d.cells[ri][PW];
+    const items = c ? c.items : [];
+    const byP = [];
+    items.forEach(x => {
+      let g = byP.find(y => y.p === x.p);
+      if (!g) byP.push(g = { p: x.p, phases: [] });
+      g.phases.push(x);
+    });
+    const many = Math.max(0, ...items.map(x => x.n || 1));
+    const over = items.some(x => (x.deep || 1) > 1);
+    const tag = reserve.has(name) ? '<small>Reserve</small>' : '';
+    const flag = over ? `<span class="pw-over">${many} at once</span>` : '';
+    const body = !byP.length ? '<div class="pw-free">Free</div>' : '<div class="pw-bks">' + byP.map(g => {
+      const ph = g.phases.slice().sort((a, b) => (PH_ORDER[a.ph] || 0) - (PH_ORDER[b.ph] || 0));
+      const lines = ph.map(x => `<span class="pw-m">${ph.length > 1 ? `<i style="background:${PH_VAR[x.ph] || 'var(--line)'}"></i>` : ''}` +
+        `${esc(x.ph)}${x.of > 1 ? ` \u00b7 week ${x.at} of ${x.of}` : ''}${x.hand ? ' \u00b7 by hand' : ''}</span>`).join('');
+      const dueHere = due[g.p] && due[g.p] >= w.start && due[g.p] <= end
+        ? `<span class="pw-due">Due ${esc(shortDate(due[g.p]))}</span>` : '';
+      return `<div class="pw-bk${ph[0].ph === 'Edit' ? ' edit' : ''}${ph.some(x => x.hand) ? ' hand' : ''}" style="--ph:${PH_VAR[ph[0].ph] || 'var(--line)'}">` +
+        `<b>${esc(g.p)}</b>${lines}${dueHere}</div>`;
+    }).join('') + '</div>';
+    return `<li class="pw-row${over ? ' over' : ''}"><div class="pw-name">${esc(name)}${tag}${flag}</div>${body}</li>`;
+  }).join('');
+
+  return `<div class="pw${isPast ? ' past' : ''}">` +
+    '<div class="pw-sticky"><div class="pw-head">' +
+    `<button type="button" class="pw-step" id="pwPrev" aria-label="Previous week"${PW === 0 ? ' disabled' : ''}>${CHEVRON('M12.5 4 6.5 10l6 6')}</button>` +
+    `<div class="pw-title" aria-live="polite"><b>${weekRange(w.start)}</b><span class="rel${isNow ? ' now' : ''}">${weeksFromNow(w.start)}</span></div>` +
+    `<button type="button" class="pw-step" id="pwNext" aria-label="Next week"${PW === n - 1 ? ' disabled' : ''}>${CHEVRON('m7.5 4 6 6-6 6')}</button>` +
+    `</div><div class="pw-strip" id="pwStrip" role="group" aria-label="Weeks">${strip}</div>` +
+    '<div class="pw-key"><span><i style="background:var(--dub)"></i>Dub</span><span><i style="background:var(--edit);box-shadow:inset 0 0 0 1px var(--edit-edge)"></i>Edit</span>' +
+    `<span><i style="background:var(--mix)"></i>Mix</span><span class="pw-lim">Up to ${lim} at once</span></div></div>` +
+    `<ul class="pw-list" id="pwList">${rows}</ul></div>`;
+}
+
+let PW_KEYS = false;
+function wirePhoneWeek() {
+  syncTop();       // the top bar is shorter on a phone, so the sticky week bar must sit higher
+  const go = i => { if (i < 0 || i >= SCHED.weeks.length || i === PW) return; PW = i; paint(); };
+  $('pwPrev').addEventListener('click', () => go(PW - 1));
+  $('pwNext').addEventListener('click', () => go(PW + 1));
+  const strip = $('pwStrip');
+  strip.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) go(+b.dataset.i); });
+  const on = strip.querySelector('button.on');
+  if (on) strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2;
+  // A sideways swipe on the list steps a week; anything mostly vertical is left to scroll.
+  const list = $('pwList');
+  let x0 = null, y0 = null;
+  list.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  list.addEventListener('touchend', e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(PW + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+  if (!PW_KEYS) {
+    PW_KEYS = true;
+    addEventListener('keydown', e => {
+      if (VIEW !== 'schedule' || !isPhone() || !document.querySelector('.pw')) return;
+      if (e.target.closest && e.target.closest('input, select, textarea')) return;
+      if (e.key === 'ArrowLeft') go(PW - 1);
+      if (e.key === 'ArrowRight') go(PW + 1);
+    });
+  }
 }
 
 let SORT = 'deadline', SHOW_DONE = false, SEARCH = '';
@@ -1832,6 +1955,7 @@ function paint() {
   if (VIEW === 'history') { if (!HISTORY) loadHistory(); else wireHistory(); return; }
   if (VIEW === 'replan') { wireReplan(); return; }
   if (VIEW === 'schedule') {
+    if (document.querySelector('.pw')) { wirePhoneWeek(); return; }
     wireScheduleBar();
     placeSchedule();
     wireColumnHover();
