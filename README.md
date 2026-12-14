@@ -106,6 +106,18 @@ Each booking is a taller box that says what it is: the project, the phase and wh
 of the booking it is (**Dub · wk 2/3**). A key above the grid explains the colours,
 "4 at once" (over the limit) and "By hand".
 
+**On a phone** the engineer view has a switch at the top. It opens on **Week**.
+
+- **Mine** (only for someone signed in as an engineer): your own weeks from last week on, with
+  "This week" and "Next free week" at the top; free weeks in a row fold into one line.
+- **Week**: one week, every engineer down the page with that week's projects beside them
+  ("Edit · week 2 of 3"); arrows, a strip of weeks, or a sideways swipe to change week.
+- **Overview**: every engineer across, weeks down, months at a glance; colour by phase, a
+  number when someone has more than one project, red when over the limit. Tap a week to open it.
+- **Projects**: each project a bar across twelve weeks with who is on it, deadline marked.
+
+Past weeks are faded everywhere. The desktop grid is unchanged.
+
 Hovering a cell highlights its row *and* marks its column — the week header turns red
 and a hairline runs down it. Useful when you're twenty rows down and need to know which
 week you're looking at.

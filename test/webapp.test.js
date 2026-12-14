@@ -2069,6 +2069,8 @@ section('Sign in with Google (replaces the shared password)');
   ok('someone who is not an engineer gets the full planner', tb.readonly === false &&
      !/window\.READONLY = true/.test(await (await hit('/', asTara)).text()));
   ok('the engineers’ sign-in addresses are not sent to the page', (eb.roster || []).every(e => !('email' in e)) && (eb.roster || []).length > 0);
+  ok('the page is told the signed-in engineer’s own name, for My schedule', eb.me === engJson[0].name, String(eb.me));
+  ok('and someone who is not an engineer gets none', tb.me === null, String(tb.me));
   delete eng0.email;
   const gone = await (await hit('/api/bootstrap?fresh=1', asEng)).json();
   ok('the list is read from the sheet: take an address off and that person can edit', gone.readonly === false);
