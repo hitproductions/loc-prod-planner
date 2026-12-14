@@ -40,8 +40,20 @@ SA=planner-app@loc-prod-planner.iam.gserviceaccount.com
 GOOGLE_CLIENT_ID=${PLANNER_GOOGLE_CLIENT_ID-63803252709-9m03lkbc51eslcgu1vjs7lr5qk1ves12.apps.googleusercontent.com}
 SECRET_NAME=${PLANNER_GOOGLE_SECRET_NAME:-planner-google-client-secret}
 
+# gcloud's own sign-in, checked before anything else. An expired login makes every later
+# check fail in a way that looks like something else: it made the secret check below report
+# the secret as missing, which sent people to --setup-secret for nothing (Tara, 2026-12-14).
+if ! gcloud auth print-access-token >/dev/null 2>&1; then
+  echo "REFUSING: your gcloud login has expired (or this computer is not signed in)." >&2
+  echo "  Sign in, then run this again:  gcloud auth login" >&2
+  exit 1
+fi
+
 if [ "${1:-}" = "--setup-secret" ]; then
-  # Prompted, never an argument: an argument lands in ~/.zsh_history in the clear.
+  # Prompted, never an argument: an argument lands in ~/.zsh_history in the clear. The traps
+  # put typing back on screen however the prompt ends: Ctrl-C, Ctrl-D, or an error.
+  trap 'stty echo 2>/dev/null || true' EXIT
+  trap 'stty echo 2>/dev/null || true; printf "\n" >&2; exit 130' INT TERM
   printf 'Google OAuth client secret (typing is hidden): ' >&2
   stty -echo 2>/dev/null || true; read -r SECRET; stty echo 2>/dev/null || true
   printf '\n' >&2
@@ -70,9 +82,17 @@ if [ "${1:-}" = "--public" ] && [ -n "$GOOGLE_CLIENT_ID" ]; then
   # History records who changed what. The OAuth client is made in the Google Cloud console
   # (see deploy/GOOGLE-LOGIN.md); its secret is read from Secret Manager at run time.
   AUTH=--allow-unauthenticated
-  if ! gcloud secrets describe "$SECRET_NAME" --project "$PROJECT" >/dev/null 2>&1; then
-    echo "REFUSING: the Google client secret is not in Secret Manager yet." >&2
-    echo "  Run once:  deploy/cloudrun.sh --setup-secret" >&2
+  # Only a genuine "not found" means the secret is missing. Anything else (no permission,
+  # the API switched off, a network problem) is shown as it is, not guessed at.
+  if ! ERR=$(gcloud secrets describe "$SECRET_NAME" --project "$PROJECT" 2>&1 >/dev/null); then
+    case "$ERR" in
+      *NOT_FOUND*|*"not found"*|*"was not found"*)
+        echo "REFUSING: the Google client secret is not in Secret Manager yet." >&2
+        echo "  Run once:  deploy/cloudrun.sh --setup-secret" >&2 ;;
+      *)
+        echo "REFUSING: could not read the Google client secret from Secret Manager. gcloud said:" >&2
+        printf '%s\n' "$ERR" | sed 's/^/  /' >&2 ;;
+    esac
     exit 1
   fi
   SECRETS_ARG="--set-secrets PLANNER_GOOGLE_CLIENT_SECRET=$SECRET_NAME:latest"

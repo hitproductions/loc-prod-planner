@@ -22,7 +22,9 @@ asks for the secret with hidden typing, and also lets the planner's service acco
 deploy/cloudrun.sh --setup-secret
 ```
 
-Run it again only if the secret is changed in the Google Cloud console.
+Run it again only if the secret is changed in the Google Cloud console, then deploy again: a running copy keeps the old secret until it restarts.
+
+If a deploy says your gcloud login has expired, run `gcloud auth login` and deploy again. The secret is still there.
 
 **Every deploy** after that needs nothing typed. The client ID is built into the script and the
 secret is read from Secret Manager:
