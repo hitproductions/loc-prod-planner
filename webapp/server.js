@@ -364,6 +364,11 @@ const server = http.createServer(async (req, res) => {
       let payload = await route(book, url.searchParams);
       if (url.pathname === '/api/bootstrap') {
       payload.readonly = READONLY || isViewer(book, signedInEmail(req));
+      // The signed-in engineer's own name, for the phone's My schedule view (Tara, 2026-12-14).
+      // Only the name: the addresses themselves never go to the page.
+      const mine = signedInEmail(req) && (book.engineers || []).find(e =>
+        String(e.email || '').trim().toLowerCase() === signedInEmail(req));
+      payload.me = mine ? mine.name : null;
       payload = withPlannerSession(
       payload,
       req
