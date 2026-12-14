@@ -1110,3 +1110,15 @@ body:has(.pw) .top .right .pill:not(.who), body:has(.pw) .top .right #reload{dis
 .pw.pg table.sched.byeng thead th.me{background:var(--pw-red); color:#fff}
 
 body:has(.pg) main{padding-bottom:0}
+
+/* Phone Grid zoom: - Fit + in the key row; the grid takes pinch itself (one finger still pans). */
+.pg-zoom{margin-left:auto; display:flex; border:1px solid var(--black)}
+.pg-zoom button{height:34px; min-width:40px; border:0; background:var(--bg1); color:var(--black); display:grid; place-items:center;
+  font:700 11px/1 var(--font); letter-spacing:0.06em; text-transform:uppercase; cursor:pointer; padding:0 8px}
+.pg-zoom button + button{border-left:1px solid var(--black)}
+.pg-zoom button svg{width:16px; height:16px}
+.pg-zoom button:disabled{color:var(--line); cursor:default}
+.pg-zoom button[aria-pressed="true"]{background:var(--black); color:#fff}
+.pg-zoom button:focus-visible{outline:3px solid var(--red); outline-offset:2px}
+.pg .pw-key{align-items:center}
+.pw.pg .gridwrap{touch-action:pan-x pan-y}

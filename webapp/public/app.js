@@ -516,10 +516,53 @@ function renderPhoneMine() {
 // week column pinned (the desktop grid's own sticky header and column). The signed-in engineer's
 // column comes first, marked.
 function renderPhoneGrid() {
+  const icon = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
   return '<div class="pw pg"><div class="pw-sticky">' + phoneSwitch() +
     '<div class="pw-key"><span><i style="background:var(--dub)"></i>Dub</span><span><i style="background:var(--edit);box-shadow:inset 0 0 0 1px var(--edit-edge)"></i>Edit</span>' +
-    `<span><i style="background:var(--mix)"></i>Mix</span><span class="pw-lim">Swipe for more engineers</span></div></div>` +
+    '<span><i style="background:var(--mix)"></i>Mix</span>' +
+    `<span class="pg-zoom" role="group" aria-label="Zoom"><button type="button" id="pgOut" aria-label="Zoom out">${icon('M4 10h12')}</button>` +
+    `<button type="button" id="pgFit">Fit</button><button type="button" id="pgIn" aria-label="Zoom in">${icon('M4 10h12M10 4v12')}</button></span></div></div>` +
     renderEngineerGrid(true) + '</div>';
+}
+
+// Zoom for the phone Grid (Tara, 2026-12-14): pinch on the grid, or the buttons. Fit shrinks it
+// until every engineer is across the screen. CSS zoom scales the table itself, so the pinned
+// names and week column keep working at any size. Remembered on this phone only.
+let PGZ = (() => { try { const z = parseFloat(localStorage.getItem('pgz')); return z > 0 ? z : 1; } catch (e) { return 1; } })();
+const PGZ_MAX = 1.5;
+function wirePhoneGridZoom() {
+  const wrap = document.querySelector('.pg .gridwrap'), table = wrap && wrap.querySelector('table');
+  if (!table) return;
+  table.style.zoom = 1;
+  const natural = table.offsetWidth;                         // width at 100%
+  const fit = () => Math.min(1, wrap.clientWidth / natural);
+  const floor = () => Math.min(fit(), 0.6);
+  const apply = (z, keep) => {
+    const old = parseFloat(table.style.zoom) || 1;
+    z = Math.max(floor(), Math.min(PGZ_MAX, z));
+    const top = wrap.scrollTop, left = wrap.scrollLeft;
+    table.style.zoom = z;
+    if (keep) { wrap.scrollTop = top * z / old; wrap.scrollLeft = left * z / old; }
+    PGZ = z;
+    try { localStorage.setItem('pgz', String(z)); } catch (e) { /* per-viewer convenience only */ }
+    $('pgOut').disabled = z <= floor() + 0.001;
+    $('pgIn').disabled = z >= PGZ_MAX - 0.001;
+    $('pgFit').setAttribute('aria-pressed', String(Math.abs(z - fit()) < 0.01));
+  };
+  apply(PGZ, false);
+  $('pgOut').addEventListener('click', () => apply(PGZ / 1.25, true));
+  $('pgIn').addEventListener('click', () => apply(PGZ * 1.25, true));
+  $('pgFit').addEventListener('click', () => apply(fit(), true));
+  // Two fingers zoom the grid; one finger scrolls it as before.
+  let d0 = null, z0 = 1;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  wrap.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e.touches); z0 = PGZ; } }, { passive: true });
+  wrap.addEventListener('touchmove', e => {
+    if (d0 === null || e.touches.length !== 2) return;
+    e.preventDefault();
+    apply(z0 * dist(e.touches) / d0, true);
+  }, { passive: false });
+  wrap.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = null; }, { passive: true });
 }
 
 let PW_KEYS = false;
@@ -2054,6 +2097,7 @@ function paint() {
         // never scrolls and only the grid does (dvh follows the phone's own browser bars).
         const g = document.querySelector('.pg .gridwrap');
         if (g) g.style.maxHeight = `calc(100dvh - ${Math.round(g.getBoundingClientRect().top + scrollY)}px)`;
+        wirePhoneGridZoom();
         placeSchedule();
       }
       else if (PV === 'mine' && document.querySelector('.pm')) { syncTop(); wirePhoneSwitch(); }
