@@ -113,7 +113,9 @@ of the booking it is (**Dub · wk 2/3**). A key above the grid explains the colo
 - **Week**: one week, every engineer down the page with that week's projects beside them
   ("Edit · week 2 of 3"); arrows, a strip of weeks, or a sideways swipe to change week.
 - **Grid**: the desktop Engineers grid, scrolling both ways with the names and weeks pinned;
-  your own column first, marked red. Opens on this week.
+  your own column first, marked red. Opens on this week. Pinch to zoom out or in, or use
+  − / +; **Fit** shrinks it until every engineer is across the screen. The zoom is remembered
+  on that phone.
 
 Past weeks are faded everywhere. The desktop grid is unchanged.
 
