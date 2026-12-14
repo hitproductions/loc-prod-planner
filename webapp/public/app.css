@@ -1071,61 +1071,12 @@ body:has(.pw) .brand{font-size:15px}
 body:has(.pw) .nav:has(> button:only-child){display:none}
 body:has(.pw) .top .right .pill:not(.who), body:has(.pw) .top .right #reload{display:none}
 
-/* Phone switch: Week | Overview. */
+/* Phone switch: Mine | Week | Grid (Mine only for a signed-in engineer). */
 .pw-switch{display:grid; grid-template-columns:repeat(3, 1fr); margin:12px var(--pw-pad) 0; border:1px solid var(--black)}
 .pw-switch button{height:40px; border:0; background:var(--bg1); color:var(--fg1); font:700 12px/1 var(--font);
   letter-spacing:0.07em; text-transform:uppercase; cursor:pointer}
 .pw-switch button[aria-selected="true"]{background:var(--black); color:#fff}
-.pw-switch button:focus-visible, .ov-row:focus-visible{outline:3px solid var(--red); outline-offset:2px}
-.ov .pw-key{padding-top:8px}
-
-/* Overview: every engineer across, weeks down. Columns share the width left after the week
-   label; names stand upright in a header that sticks with the switch. */
-.ov{--wk:58px}
-.ov-head, .ov-row{display:grid; grid-template-columns:var(--wk) repeat(var(--cols), minmax(0, 1fr)); gap:2px;
-  padding:0 var(--pw-pad)}
-.ov-head{align-items:end; padding-top:10px; padding-bottom:6px}
-.ov-n{writing-mode:vertical-rl; transform:rotate(180deg); justify-self:center; font-size:12px; font-weight:700;
-  line-height:1; white-space:nowrap; max-height:64px; overflow:hidden; text-overflow:ellipsis}
-.ov-n.res{color:var(--fg2); font-weight:400}
-.ov-grid{padding:6px 0 24px}
-.ov-month{display:block; padding:14px var(--pw-pad) 4px; font-size:11px; font-weight:700; letter-spacing:0.06em;
-  text-transform:uppercase; color:var(--fg2)}
-.ov-row{width:100%; border:0; background:none; margin:0 0 2px; cursor:pointer; align-items:stretch; font:inherit; color:inherit; text-align:left}
-.ov-w{font-size:12px; color:var(--fg1); display:flex; align-items:center; position:relative}
-.ov-row.past .ov-w{color:var(--fg3)}
-.ov-row.now .ov-w{font-weight:700; color:var(--pw-red)}
-.ov-row.now .ov-w::before{content:""; position:absolute; left:-10px; top:2px; bottom:2px; width:4px; background:var(--red)}
-.ov-c{height:30px; display:grid; place-items:center; position:relative}
-.ov-c.free{background:#F2F2F0}
-.ov-c b{font-size:12px; font-weight:700; color:#000; background:rgba(255,255,255,.85); min-width:16px; line-height:16px; text-align:center}
-.ov-c.over{box-shadow:inset 0 0 0 2px var(--pw-red)}
-.ov-c.over b{background:var(--pw-red); color:#fff}
-.ov-row.past .ov-c:not(.free){filter:saturate(.3) brightness(.96)}
-.ov-row.now .ov-c{height:34px}
-.ov-row:active .ov-c{opacity:.75}
-
-/* Projects (phone): each show a bar across twelve weeks, its people under the title. */
-.pp-head, .pp-row{display:grid; grid-template-columns:122px minmax(0, 1fr); gap:8px; padding:0 var(--pw-pad)}
-.pp-head{padding-bottom:6px}
-.pp-cal{display:grid; grid-template-columns:repeat(var(--span), minmax(0, 1fr)); font-size:10px; font-weight:700;
-  letter-spacing:0.04em; text-transform:uppercase; color:var(--fg2); text-align:center}
-.pp-cal.days{font-size:11px; letter-spacing:0; color:var(--fg1)}
-.pp-cal.days span.now{color:var(--pw-red)}
-.pp-range{font-size:18px !important}
-.pp-row{padding-top:9px; padding-bottom:9px; border-bottom:1px solid var(--line); align-items:center}
-.pp-t b{display:block; font-size:13px; font-weight:400; line-height:1.25; overflow-wrap:anywhere}
-.pp-t small{display:block; margin-top:2px; font-size:11px; color:var(--fg2); line-height:1.3}
-.pp-track{display:grid; grid-template-columns:repeat(var(--span), minmax(0, 1fr)); gap:1px; height:24px; position:relative}
-.pp-track span{background:#F2F2F0; position:relative}
-.pp-track span.past.on{filter:saturate(.3) brightness(.96)}
-.pp-track span.due::after, .pp-duekey{content:""; position:absolute; right:-1px; top:-3px; bottom:-3px; width:3px; background:#000}
-.pp-duekey{position:static; display:inline-block; width:3px; height:12px; margin-right:5px; vertical-align:-2px}
-.pp-now{position:absolute; top:-5px; bottom:-5px; width:2px; margin-left:-1px; background:var(--red); pointer-events:none}
-
-.pw-switch.four{grid-template-columns:repeat(4, 1fr)}
-.pp-cal:not(.days){text-align:left}
-.pp-cal:not(.days) span{white-space:nowrap; overflow:visible}
+.pw-switch button:focus-visible{outline:3px solid var(--red); outline-offset:2px}
 
 /* My schedule (phone): the signed-in engineer's own weeks. */
 .pm-head{padding:12px var(--pw-pad) 12px}
@@ -1144,3 +1095,18 @@ body:has(.pw) .top .right .pill:not(.who), body:has(.pw) .top .right #reload{dis
 .pm-row.past .pw-bk{filter:saturate(.3) brightness(.96)}
 .pm-row.past .pm-w{color:var(--fg3)}
 .pm-row.over .pw-bks{outline:2px solid var(--pw-red); outline-offset:3px}
+
+.pw-switch.two{grid-template-columns:1fr 1fr}
+.pg .pw-key{padding-top:8px}
+
+/* Grid (phone): the desktop Engineers grid filling the screen below the switch, scrolling both
+   ways inside its frame. Narrower columns so two and a half engineers fit; the week column is
+   cut to what its dates need. */
+.pw.pg .gridwrap{border:0}
+.pw.pg table.sched.byeng{min-width:0 !important}
+.pw.pg table.sched.byeng thead th.corner, .pw.pg table.sched.byeng tbody th{width:74px; min-width:74px; max-width:74px;
+  padding:6px 8px; font-size:12px; white-space:normal}
+.pw.pg table.sched.byeng thead th:not(.corner), .pw.pg table.sched.byeng tbody td{width:136px; min-width:136px; max-width:136px}
+.pw.pg table.sched.byeng thead th.me{background:var(--pw-red); color:#fff}
+
+body:has(.pg) main{padding-bottom:0}
