@@ -1122,3 +1122,69 @@ body:has(.pg) main{padding-bottom:0}
 .pg-zoom button:focus-visible{outline:3px solid var(--red); outline-offset:2px}
 .pg .pw-key{align-items:center}
 .pw.pg .gridwrap{touch-action:pan-x pan-y}
+
+/* ---- Schedule → Overview (Tara, 2026-12-15): the tracker's 2027 OVERVIEW in the planner.
+   Milestone colours are the tracker's legend, toned down: a soft tint with dark text of the
+   same hue, so a page full of them stays readable. */
+:root{--ms-ko:#E2EFD3; --ms-ko-t:#2F5A10; --ms-del:#F7D4CF; --ms-del-t:#8E1F12; --ms-bill:#F3DDF0; --ms-bill-t:#6B1E63;
+  --ms-col:#D8DFEE; --ms-col-t:#1F3767}
+.msk{display:inline-block; width:10px; height:10px; vertical-align:-1px; margin-right:5px}
+.msk.ko{background:var(--ms-ko); box-shadow:inset 0 0 0 1px var(--ms-ko-t)} .msk.del{background:var(--ms-del); box-shadow:inset 0 0 0 1px var(--ms-del-t)}
+.msk.bill{background:var(--ms-bill); box-shadow:inset 0 0 0 1px var(--ms-bill-t)} .msk.col{background:var(--ms-col); box-shadow:inset 0 0 0 1px var(--ms-col-t)}
+.msk.urg{background:#fff; box-shadow:inset 0 0 0 1px #C4321A}
+.ovwrap{max-height:calc(100vh - 170px)}
+table.ovw{border-collapse:separate; border-spacing:0; font-size:11px; font-variant-numeric:tabular-nums}
+table.ovw th, table.ovw td{min-width:86px; max-width:86px; width:86px; border-right:1px solid #ECECEA; border-bottom:1px solid #ECECEA;
+  padding:2px; vertical-align:middle; text-align:center; line-height:1.2; background:var(--bg1)}
+table.ovw thead th{position:sticky; z-index:3; background:var(--black); color:#fff; font-weight:700}
+table.ovw thead tr.mon th{top:0; height:22px; background:#333; font-size:10px; letter-spacing:0.06em; text-transform:uppercase}
+table.ovw thead tr.days th{top:22px; height:26px}
+table.ovw thead tr.days th.now{background:var(--red)}
+table.ovw .c{position:sticky; left:0; z-index:2; min-width:92px; max-width:92px; width:92px; text-align:left; padding-left:8px; color:var(--fg2)}
+table.ovw .p{position:sticky; left:92px; z-index:2; min-width:200px; max-width:200px; width:200px; text-align:left; padding-left:8px;
+  border-right:1px solid var(--line)}
+table.ovw thead .c, table.ovw thead .p{z-index:4; background:var(--black); color:#fff}
+table.ovw thead tr.mon .c, table.ovw thead tr.mon .p{background:#333}
+table.ovw td.now{box-shadow:inset 2px 0 0 var(--red), inset -2px 0 0 var(--red)}
+tr.ovtop td{height:26px; font-size:10.5px; background:#FAFAF9}
+tr.ovtop td.c{font-weight:700; color:var(--fg1)}
+tr.ovtop td.lv{background:#EAE9E5; color:#333}
+tr.ovtop td.hol{background:#DADAD7; color:#000; font-weight:700}
+tr.gap td{height:8px; padding:0; background:#F4F4F2; border:0}
+tr.gap.same td{height:2px}
+tr.ovwork td{height:40px}
+tr.ovwork td.p small{display:block; color:var(--fg2); font-size:10.5px; margin-top:1px}
+.ovt{all:unset; cursor:pointer; display:block}
+.ovt b{font-size:12px} .ovt:hover b{text-decoration:underline; text-underline-offset:2px}
+.ovt:focus-visible{outline:3px solid var(--red); outline-offset:2px}
+.ovurg{margin-left:6px; font-size:9px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#C4321A;
+  box-shadow:inset 0 0 0 1px #C4321A; padding:1px 4px; vertical-align:1px}
+.ovb{padding:4px 5px; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ovb + .ovb{margin-top:2px}
+.ovb.dub{background:var(--dub)} .ovb.edit{background:var(--edit); box-shadow:inset 0 0 0 1px var(--edit-edge)} .ovb.mix{background:var(--mix)}
+tr.ovms td{height:38px}
+tr.ovms td.p{color:var(--fg2); font-size:10.5px; padding-left:18px}
+.msc{padding:3px 4px; font-size:9.5px; line-height:1.2}
+.msc + .msc{margin-top:2px}
+.msc b{display:block; font-weight:700; letter-spacing:0.03em; text-transform:uppercase}
+.msc small{display:block; font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.msc.ko{background:var(--ms-ko); color:var(--ms-ko-t)} .msc.del{background:var(--ms-del); color:var(--ms-del-t)}
+.msc.bill{background:var(--ms-bill); color:var(--ms-bill-t)} .msc.col{background:var(--ms-col); color:var(--ms-col-t)}
+.msc.urg{background:#fff; color:#C4321A; box-shadow:inset 0 0 0 1px #C4321A}
+table.ovw td.past .ovb, table.ovw td.past .msc{filter:saturate(.3) brightness(.97)}
+table.ovw thead tr.days th.past{color:#BDBDBB}
+/* Leave & holidays editor, and the form's milestones: rows of small fields. */
+.toed{margin-top:14px; max-width:980px}
+.tor, .msr{display:grid; gap:6px; align-items:center; margin-top:6px}
+.tor{grid-template-columns:110px 1fr 140px 140px 1.2fr 32px}
+.msr{grid-template-columns:14px 120px 140px 130px 1fr 32px}
+.tor input, .tor select, .msr input, .msr select{width:100%; padding:7px 8px; border:1px solid var(--line); font:inherit; background:#fff}
+.tor input:focus, .tor select:focus, .msr input:focus, .msr select:focus{outline:none; border-color:var(--black)}
+.msr .msk{margin:0}
+.msr select[hidden]{display:block; visibility:hidden}
+.rowdel{width:32px; height:32px; border:1px solid var(--line); background:#fff; color:var(--fg2); cursor:pointer; display:grid; place-items:center}
+.rowdel:hover{border-color:var(--black); color:var(--black)}
+.details{margin-top:16px; padding-top:12px; border-top:1px solid var(--line)}
+.details .drow{display:grid; grid-template-columns:1fr 1fr; gap:12px; max-width:640px; margin:8px 0 12px}
+.msrows{margin-bottom:8px}
+.formactions.inline{margin-top:6px}

@@ -15,7 +15,7 @@ function build() {
                                            status: '', completed: '' }));
   const bookings = A.plotBatch(rawProjects, [], engineers).new_rows
     .map((b, i) => ({ ...b, status: '', row_number: i + 2 }));
-  return { engineers, projects, bookings, access: accessList, viewers: viewerList };
+  return { engineers, projects, bookings, access: accessList, viewers: viewerList, timeoff: [] };
 }
 
 let held = null;
@@ -31,6 +31,7 @@ module.exports = {
   },
   async write(change) {
     if (!held) held = build();
+    if (change.timeoff) held.timeoff = change.timeoff.map(r => ({ ...r }));
     if (change.supersede && change.supersede.length) {
       const gone = new Set(change.supersede);
       held.bookings.forEach(b => { if (gone.has(b.row_number)) b.status = 'superseded'; });
