@@ -148,6 +148,22 @@ page — and if it would, the save asks first and lists exactly what you'd lose.
 those weeks, and only the projects with work in them. **Clear** goes back to the
 whole picture.
 
+### Overview: the tracker view (since Dec 2026)
+
+**Schedule → Overview** lays the book out like the Loc Prod Tracker's OVERVIEW tab: leave and
+holidays across the top, then each project as two rows: who works on it week by week (the dub
+director beside the recordist), and its milestones: kick off, each delivery (SUB or DUB, with a
+note such as "Eps 1-4"), billing, collection and urgent dates.
+
+- Milestones, the dub director and the production status are typed on the project form, under
+  **Overview details**. On a saved project, **Save details only** writes just those three and
+  leaves the schedule exactly where it is.
+- Planners add leave and holidays with **Leave & holidays** on the Overview.
+- None of this is read when booking. A milestone does not move a phase, and leave does not stop
+  the planner booking someone; that stays your call. **Deadline** is still the date the planner
+  works to.
+- Cancelled projects are left out. Click a project's name to open its form.
+
 ---
 
 ## Finding a project

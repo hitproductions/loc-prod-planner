@@ -121,6 +121,35 @@ if (TEST_ID === LIVE_ID) {
        rows.every(b => api.engine.widx(b.start_date) <= api.engine.widx(b.end_date)));
   }
 
+  section('Overview details: milestones, director, status and the Time off tab (2026-12-15)');
+  {
+    let book = await src().read();
+    const ms = [{ type: 'Delivery', date: '2026-12-04', kind: 'DUB', note: 'Eps 1-4' }, { type: 'Bill', date: '2026-12-18', note: '' }];
+    const d = actions.setDetails(book, { title: 'Test Delta', director: 'Nica / Rona', prod_status: 'VO Dub', milestones: ms });
+    ok('the details change is accepted', d.ok === true, JSON.stringify(d.errors || d.error));
+    ok('and writes no booking', d.change.supersede.length === 0 && d.change.append.length === 0);
+    await src().write(d.change);
+    book = await src().read();
+    const p = book.projects.find(x => x.project_title === 'Test Delta');
+    ok('milestones round-trip through the sheet', JSON.stringify(p.milestones) === JSON.stringify([
+      { type: 'Delivery', date: '2026-12-04', kind: 'DUB', note: 'Eps 1-4' }, { type: 'Bill', date: '2026-12-18', kind: '', note: '' }]),
+       JSON.stringify(p.milestones));
+    ok('so do the director and the production status', p.director === 'Nica / Rona' && p.prod_status === 'VO Dub',
+       p.director + ' / ' + p.prod_status);
+    ok('and the series written earlier is untouched', p.series === 'Test Show', p.series);
+    const t = actions.setTimeOff(book, { timeoff: [{ type: 'Leave', who: 'John', from: '2026-12-21', to: '2026-12-24' },
+      { type: 'Holiday', from: '2026-12-25', note: 'Christmas' }] });
+    ok('the leave list is accepted', t.ok === true, JSON.stringify(t.errors));
+    await src().write(t.change);
+    book = await src().read();
+    ok('the Time off tab is created and read back', book.timeoff.length === 2 && book.timeoff[0].who === 'John' &&
+       book.timeoff[1].type === 'Holiday' && book.timeoff[1].note === 'Christmas', JSON.stringify(book.timeoff));
+    const shorter = actions.setTimeOff(book, { timeoff: [{ type: 'Holiday', from: '2026-12-25', note: 'Christmas' }] });
+    await src().write(shorter.change);
+    book = await src().read();
+    ok('a shorter list leaves no stale rows behind', book.timeoff.length === 1, JSON.stringify(book.timeoff));
+  }
+
   // ---------------------------------------------------------------- lock
   section('A lock writes ONE cell and leaves the rest of the row alone');
   {

@@ -135,6 +135,7 @@ const ROUTES = {
   '/api/schedule':  (b, q) => api.schedule(b, { mode: q.get('mode'), from: q.get('from'), to: q.get('to') }),
   '/api/analysis':  (b, q) => api.analysis(b, { from: q.get('from') }),
   '/api/report':    (b, q) => api.report(b, { month: q.get('month') }),
+  '/api/overview':  (b, q) => api.overview(b, { from: q.get('from') }),
 };
 
 // Actions are pure too: book + payload -> a change set. The route applies it and hands
@@ -153,6 +154,8 @@ const ACTIONS = {
   '/api/set-status':    (b, p) => actions.setStatus(b, p),
   '/api/set-lock':      (b, p) => actions.setLock(b, p),
   '/api/set-series':    (b, p) => actions.setSeries(b, p),
+  '/api/set-details':   (b, p) => actions.setDetails(b, p),
+  '/api/set-timeoff':   (b, p) => actions.setTimeOff(b, p),
   '/api/clear-ghosts':  (b, p) => actions.clearOrphans(b, p),
   '/api/replan':        (b, p) => previewReplan(b, p),      // async
   '/api/replan-apply':  (b, p) => applyReplan(b, p),
@@ -190,6 +193,8 @@ async function rollback(book, p) {
   }
 
   const change = { supersede: undoAppended, revive };
+  // Leave and holidays are one list, so undoing a change puts the whole previous list back.
+  if (restore && Array.isArray(restore.timeoff)) change.timeoff = restore.timeoff;
   if (restore && restore.title) {
     if (restore.project) {
       // A whole row, including its title — this is how undoing a rename puts the name
@@ -225,6 +230,8 @@ function describe(path, r) {
   if (path === '/api/set-lock') {
     return `${r.locked ? 'Locked' : 'Unlocked'} ${r.title}`;
   }
+  if (path === '/api/set-details') return `Milestones and details updated for ${r.title}`;
+  if (path === '/api/set-timeoff') return `Leave and holidays updated (${r.count} ${r.count === 1 ? 'entry' : 'entries'})`;
   if (path === '/api/set-series') {
     return r.series ? `${r.title} put in the series ${r.series}` : `${r.title} taken out of its series`;
   }

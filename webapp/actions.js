@@ -10,6 +10,7 @@
 // mistake there has always been recoverable.
 const { loadAppsScript } = require('../core/engine.js');
 const T = require('./public/titles.js');
+const D = require('./details.js');
 const A = loadAppsScript();
 
 const live = book => A.activeRows(book.bookings);
@@ -178,8 +179,14 @@ function saveProject(book, payload) {
     norm.errors = norm.errors.filter(e => !/At least one phase must have weeks/.test(e));
     norm.errors.push('Enter a start and end date for each phase the project has.');
   }
+  // Overview details ride along with a save but are never read by the planner (2026-12-15).
+  const ms = D.cleanMilestones(p.milestones);
+  const prodStatus = D.STATUSES.includes(String(p.prod_status || '')) ? String(p.prod_status || '') : null;
+  if (prodStatus === null) norm.errors.push('Choose a production status from the list.');
+  norm.errors.push(...ms.errors);
   if (norm.errors.length) return { ok: false, errors: norm.errors };
-  const project = norm.project;
+  const project = { ...norm.project, director: String(p.director || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    prod_status: prodStatus, milestones: ms.list };
 
   const titles = original && original !== project.project_title
     ? [original, project.project_title] : [project.project_title];
@@ -352,6 +359,42 @@ function setSeries(book, payload) {
     change: { supersede: [], append: [], fields: ['series'],
               project: { ...project, series }, original_title: title },
   };
+}
+
+// The Overview details of a project: dub director, production status and milestones
+// (Tara, 2026-12-15). Written on their own, like the series, so changing them never
+// re-plots the project: they are tracked for people, not scheduled.
+function setDetails(book, payload) {
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  const project = (book.projects || []).find(x => x.project_title === title);
+  if (!project) return { ok: false, error: title ? `No project called "${title}".` : 'No project named.' };
+  const ms = D.cleanMilestones(p.milestones);
+  const errors = ms.errors.slice();
+  const prodStatus = String(p.prod_status || '');
+  if (!D.STATUSES.includes(prodStatus)) errors.push('Choose a production status from the list.');
+  if (errors.length) return { ok: false, errors, error: errors.join(' ') };
+  const next = { director: String(p.director || '').replace(/\s+/g, ' ').trim().slice(0, 120), prod_status: prodStatus,
+    milestones: ms.list };
+  const was = { director: project.director || '', prod_status: project.prod_status || '', milestones: project.milestones || [] };
+  if (JSON.stringify(was) === JSON.stringify(next)) return { ok: false, error: 'Nothing changed.' };
+  const fields = ['director', 'prod_status', 'milestones'];
+  return {
+    ok: true, title, details: next,
+    revert: { title, fields, values: was },
+    change: { supersede: [], append: [], fields, project: { ...project, ...next }, original_title: title },
+  };
+}
+
+// Leave and holidays for the Overview: the whole list, replaced. Shown only; the planner
+// never reads it when booking (Tara, 2026-12-15: nothing built here changes production).
+function setTimeOff(book, payload) {
+  const t = D.cleanTimeOff((payload || {}).timeoff);
+  if (t.errors.length) return { ok: false, errors: t.errors, error: t.errors.join(' ') };
+  const was = book.timeoff || [];
+  if (JSON.stringify(was) === JSON.stringify(t.list)) return { ok: false, error: 'Nothing changed.' };
+  return { ok: true, count: t.list.length, revert: { timeoff: was },
+    change: { supersede: [], append: [], timeoff: t.list } };
 }
 
 // Clear ghosts: supersede the bookings of projects that no longer have a row.
@@ -535,6 +578,6 @@ function forReplan(projects, liveRows) {
     .map(p => p.status ? { ...p, locked: true } : p);
 }
 
-module.exports = { TERM_NAMES, reassignWeek, undoWeekMove, saveProject, setStatus, setLock, setSeries,
+module.exports = { TERM_NAMES, reassignWeek, undoWeekMove, saveProject, setStatus, setLock, setSeries, setDetails, setTimeOff,
                    clearOrphans, replanPreview,
                    shapeReplan, reassignWarnings, whyBetter, live, forReplan };

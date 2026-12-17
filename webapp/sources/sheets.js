@@ -18,6 +18,11 @@ const TABS = { projects: 'Projects', bookings: 'Bookings', engineers: 'Engineers
 const EVENTS_TAB = 'History';
 // Who may use the planner (Tara, 2026-10-30). Optional: no tab, no lock.
 const ACCESS_TAB = 'Access';
+// Leave and holidays, shown on the Schedule's Overview (Tara, 2026-12-15). Optional: no tab,
+// nothing shown. The whole tab is rewritten on each change; it is a short list.
+const TIMEOFF_TAB = 'Time off';
+const TIMEOFF_HEADERS = ['type', 'who', 'from', 'to', 'note'];
+const D = require('../details.js');
 // `revert` carries what a rollback needs to put a PROJECT ROW back — the row numbers
 // alone cannot express "and it was not cancelled before this". Added 2026-08-31 after
 // rolling back a cancel revived its bookings and left the project marked Cancelled,
@@ -28,7 +33,9 @@ const MANAGED_COLUMNS = ['Status', 'Completed',
   // Per-phase dates (2026-10-15). Created on the first save, like the two above.
   'Dub start', 'Dub end', 'Edit start', 'Edit end', 'Mix start', 'Mix end',
   // The show a project belongs to (2026-10-27).
-  'Series'];
+  'Series',
+  // Tracked for the Overview, never scheduled (2026-12-15).
+  'Director', 'Production status', 'Milestones'];
 // Row 1 of Projects is a banner, not headers. The other two start at row 1.
 const HEADER_ROW = { Projects: 2, Bookings: 1, Engineers: 1 };
 
@@ -82,7 +89,8 @@ function mapper(headers) {
 // business round-tripping, and a save based on a stale read would overwrite a lock
 // somebody set in the spreadsheet meanwhile.
 // Field name -> Projects column header, for the changes that write only part of a row.
-const FIELD_COLUMN = { locked: 'locked', status: 'status', completed: 'completed', series: 'series' };
+const FIELD_COLUMN = { locked: 'locked', status: 'status', completed: 'completed', series: 'series',
+  director: 'director', prod_status: 'production status', milestones: 'milestones' };
 
 function projectCells(change) {
   const p = change.project;
@@ -96,7 +104,7 @@ function projectCells(change) {
     const out = {};
     change.fields.forEach(f => {
       const col = FIELD_COLUMN[f];
-      if (col) out[col] = p[f];
+      if (col) out[col] = f === 'milestones' ? D.serializeMilestones(p.milestones) : p[f];
     });
     return out;
   }
@@ -112,6 +120,8 @@ function projectCells(change) {
     'warnings': o.warnings, 'notes': o.notes,
     'status': p.status, 'completed': p.completed,
     'series': p.series || '',
+    'director': p.director || '', 'production status': p.prod_status || '',
+    'milestones': D.serializeMilestones(p.milestones),
     'dub start': p.dub_from || '', 'dub end': p.dub_to || '',
     'edit start': p.edit_from || '', 'edit end': p.edit_to || '',
     'mix start': p.mix_from || '', 'mix end': p.mix_to || '',
@@ -199,6 +209,10 @@ function createSheetsSource(opts) {
           notes: String(p(r, 'Notes') || '').trim(),
           // The show this belongs to. Blank on an older row, which simply has no series.
           series: String(p(r, 'Series') || '').trim().replace(/\s+/g, ' '),
+          // Overview details: tracked, never scheduled (2026-12-15).
+          director: String(p(r, 'Director') || '').trim(),
+          prod_status: String(p(r, 'Production status') || '').trim(),
+          milestones: D.parseMilestones(p(r, 'Milestones')),
           // Per-phase dates. Blank on an older row, which then plots backward from its
           // deadline as it always did.
           dub_from: isoFrom(p(r, 'Dub start')), dub_to: isoFrom(p(r, 'Dub end')),
@@ -264,13 +278,42 @@ function createSheetsSource(opts) {
     } catch (e) {
       if (!(e && e.status === 400 && /unable to parse range/i.test(e.message))) throw e;
     }
-    return { engineers, projects, bookings, access, viewers };
+    // ---- Time off (optional): leave and holidays for the Overview.
+    let timeoff = [];
+    try {
+      const r = await auth.api(`spreadsheets/${id}/values/` + encodeURIComponent(`${TIMEOFF_TAB}!A:E`) +
+        '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER');
+      const vals = r.values || [], t = mapper(vals[0] || []);
+      timeoff = D.cleanTimeOff(vals.slice(1).map(row => ({ type: t(row, 'type'), who: t(row, 'who'),
+        from: isoFrom(t(row, 'from')), to: isoFrom(t(row, 'to')), note: t(row, 'note') }))).list;
+    } catch (e) {
+      if (!(e && e.status === 400 && /unable to parse range/i.test(e.message))) throw e;
+    }
+    return { engineers, projects, bookings, access, viewers, timeoff };
   }
 
   // Nothing is ever deleted. A row that stops being true has its status set to
   // "superseded" and stays in the tab as history — the property that has made every
   // mistake in the Apps Script version recoverable.
+  // Rewrites the Time off tab from a cleaned list, creating the tab the first time.
+  async function writeTimeOff(list) {
+    const meta = await auth.api(`spreadsheets/${id}?fields=sheets.properties.title`);
+    if (!(meta.sheets || []).some(x => x.properties.title === TIMEOFF_TAB)) {
+      await auth.api(`spreadsheets/${id}:batchUpdate`, { method: 'POST',
+        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: TIMEOFF_TAB } } }] }) });
+    }
+    const values = [TIMEOFF_HEADERS].concat(list.map(r => [r.type, r.who, r.from, r.to, r.note]));
+    await auth.api(`spreadsheets/${id}/values/` + encodeURIComponent(`${TIMEOFF_TAB}!A1:E${values.length}`) +
+      '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values }) });
+    await auth.api(`spreadsheets/${id}/values/` + encodeURIComponent(`${TIMEOFF_TAB}!A${values.length + 1}:E`) +
+      ':clear', { method: 'POST', body: '{}' });
+  }
+
   async function write(change) {
+    if (change.timeoff && !change.project && !(change.supersede || []).length && !(change.append || []).length) {
+      await writeTimeOff(change.timeoff);
+      return { superseded: 0, appended: 0, appended_rows: [], project: null };
+    }
     if (!bookingsMeta) await read();
     const { statusCol, header, width } = bookingsMeta;
     if (statusCol < 0) throw new Error('The Bookings tab has no "status" column to mark.');
@@ -565,4 +608,4 @@ function createSheetsSource(opts) {
 }
 
 module.exports = { createSheetsSource, isoFrom, mapper, projectCells,
-                   TABS, EVENTS_TAB, MANAGED_COLUMNS };
+                   TABS, EVENTS_TAB, MANAGED_COLUMNS, TIMEOFF_TAB };

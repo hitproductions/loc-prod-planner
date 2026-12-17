@@ -9,6 +9,7 @@ const A = loadAppsScript();
 
 const yes = v => /^yes$/i.test(String(v == null ? '' : v).trim());
 const live = book => A.activeRows(book.bookings);
+const D = require('./details.js');
 const todayLocal = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
@@ -117,11 +118,14 @@ function bootstrap(book, opts) {
     roster: book.engineers.map(({ email, ...e }) => e),
     // Offered as suggestions on the form, not a closed list — a new client should not
     // need a code change to be typed in.
+    // The choices for the Overview details on the form (2026-12-15).
+    detail_lists: { types: D.TYPES, kinds: D.KINDS, statuses: D.STATUSES, timeoff_types: D.TIMEOFF_TYPES },
     clients: [...new Set(book.projects.map(p => String(p.client || '').trim())
       .filter(Boolean))].sort(),
     projects: book.projects.map(p => ({
       title: p.project_title, client: p.client, deadline: p.deadline,
       series: p.series || '',
+      director: p.director || '', prod_status: p.prod_status || '', milestones: p.milestones || [],
       dub: p.dub_weeks, edit: p.edit_weeks, mix: p.mix_weeks,
       dates: phaseDates(p, rows),
       mix_level: p.mix_level_required,
@@ -519,5 +523,70 @@ function report(book, opts) {
   };
 }
 
-module.exports = { bootstrap, schedule, analysis, report, depths, projectDepth,
+// The Schedule's Overview (Tara, 2026-12-15), laid out like the Loc Prod Tracker's 2027
+// OVERVIEW: leave and holidays on top, then each project as two rows, its work (who, week by
+// week, by phase, with the dub director) and its milestones. Read-only: it reports what the
+// book holds and changes nothing.
+//
+// Weeks run from `opts.from` (default: four weeks before this one) to the last week anything
+// in range happens. Cancelled projects are left out; a completed one appears while it still
+// has something in range (its billing and collection often come after delivery).
+function overview(book, opts) {
+  const today = (opts && opts.today) || todayLocal();
+  const first = A.widx(opts && opts.from ? opts.from : A.weekStart(A.widx(today) - 4));
+  const rows = live(book);
+  const pick = p => p.status !== 'Cancelled';
+  const projects = book.projects.filter(p => p.project_title && pick(p));
+  const titles = new Set(projects.map(p => p.project_title));
+
+  let last = first;
+  const touch = w => { if (w > last) last = w; };
+  rows.forEach(b => { if (titles.has(b.project) && A.widx(b.end_date) >= first) touch(A.widx(b.end_date)); });
+  projects.forEach(p => (p.milestones || []).forEach(m => { if (A.widx(m.date) >= first) touch(A.widx(m.date)); }));
+  (book.timeoff || []).forEach(t => { if (A.widx(t.to) >= first) touch(A.widx(t.to)); });
+  last = Math.min(last, first + 156);                     // three years is enough for anyone
+  const weeks = [];
+  for (let w = first; w <= last; w++) weeks.push({ start: A.weekStart(w), end: A.weekEnd(w) });
+  const col = w => (w >= first && w <= last ? w - first : -1);
+
+  const out = projects.map(p => {
+    const work = {}, ms = {};
+    rows.filter(b => b.project === p.project_title).forEach(b => {
+      for (let w = A.widx(b.start_date); w <= A.widx(b.end_date); w++) {
+        const c = col(w); if (c < 0) continue;
+        const cell = work[c] = work[c] || {};
+        (cell[b.phase] = cell[b.phase] || new Set()).add(b.engineer);
+      }
+    });
+    (p.milestones || []).forEach(m => { const c = col(A.widx(m.date)); if (c >= 0) (ms[c] = ms[c] || []).push(m); });
+    const cells = {};
+    Object.keys(work).forEach(c => {
+      cells[c] = ['Dub', 'Edit', 'Mix'].filter(ph => work[c][ph]).map(ph => ({ ph, who: [...work[c][ph]] }));
+    });
+    return { title: p.project_title, client: p.client || '', series: p.series || '', status: p.status || '',
+      prod_status: p.prod_status || '', director: p.director || '', deadline: p.deadline || '',
+      urgent: (p.milestones || []).some(m => m.type === 'Urgent' && A.widx(m.date) >= A.widx(today)),
+      work: cells, milestones: ms,
+      first: Math.min(...[].concat(Object.keys(cells).map(Number), Object.keys(ms).map(Number), [9999])) };
+  }).filter(r => r.first !== 9999);
+  // Batches of one show sit together, as the tracker keeps them on one row: grouped by series
+  // (the earliest member first), then by when their work starts, then by deadline.
+  const groupStart = {};
+  out.forEach(r => { const k = r.series || r.title; groupStart[k] = Math.min(groupStart[k] ?? 9999, r.first); });
+  out.sort((a, b) => groupStart[a.series || a.title] - groupStart[b.series || b.title] ||
+    String(a.series || a.title).localeCompare(String(b.series || b.title)) ||
+    a.first - b.first || String(a.deadline).localeCompare(String(b.deadline)) || a.title.localeCompare(b.title));
+
+  const leave = {}, holidays = {};
+  (book.timeoff || []).forEach(t => {
+    for (let w = A.widx(t.from); w <= A.widx(t.to); w++) {
+      const c = col(w); if (c < 0) continue;
+      const into = t.type === 'Holiday' ? holidays : leave;
+      (into[c] = into[c] || []).push({ who: t.who, from: t.from, to: t.to, note: t.note || '' });
+    }
+  });
+  return { today_week: A.weekStart(A.widx(today)), weeks, projects: out, leave, holidays, timeoff: book.timeoff || [] };
+}
+
+module.exports = { bootstrap, schedule, analysis, report, overview, depths, projectDepth,
                    orphans, todayLocal, engine: A };

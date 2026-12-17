@@ -1748,6 +1748,81 @@ section('Up to 3 projects at once, through the web app (Rudolf, 2026-10-29)');
   engineModule.loadAppsScript = pinned; fresh();
 }
 
+section('Schedule Overview: milestones, director, status, leave and holidays (Tara, 2026-12-15)');
+{
+  const D = require('../webapp/details.js');
+  const sheets = require('../webapp/sources/sheets.js');
+  const ms = [{ type: 'delivery', date: '2027-01-08', kind: 'dub', note: 'Eps 1|4\nfinal' }, { type: 'Bill', date: '2027-01-11' },
+    { type: 'Kick off', date: '2026-11-30', kind: 'SUB' }, {}];
+  const c = D.cleanMilestones(ms);
+  ok('milestones are tidied: names fixed, empty rows dropped, sorted by date', c.errors.length === 0 && c.list.length === 3 &&
+     c.list[0].type === 'Kick off' && c.list[1].kind === 'DUB' && c.list[1].note === 'Eps 1 4 final', JSON.stringify(c.list));
+  ok('SUB/DUB only on deliveries', c.list[0].kind === '');
+  ok('the stored cell reads back to the same list', JSON.stringify(D.parseMilestones(D.serializeMilestones(c.list))) === JSON.stringify(c.list),
+     D.serializeMilestones(c.list));
+  ok('a line nobody can read is left out, not guessed at', D.parseMilestones('Delivery | 2027-02-30\nnonsense\nBill | 2027-01-11').length === 1);
+  const bad = D.cleanMilestones([{ type: 'Party', date: '2027-01-01' }, { type: 'Bill', date: '31/12' }, { type: 'Delivery', date: '2027-01-01', kind: 'VO' }]);
+  ok('bad milestones are refused with a reason each', bad.errors.length === 3, JSON.stringify(bad.errors));
+
+  const book = await freshBook();
+  const target = book.projects.find(p => p.deadline >= '2026-12-01') || book.projects[0];
+  const before = JSON.stringify(actions.live(book));
+  const sd = actions.setDetails(book, { title: target.project_title, director: 'Nica', prod_status: 'In-Production Dub & Sub', milestones: ms });
+  ok('saving details touches no booking at all', sd.ok && sd.change.supersede.length === 0 && sd.change.append.length === 0,
+     JSON.stringify(sd.errors || sd.error));
+  ok('and writes only the three detail columns', JSON.stringify(Object.keys(sheets.projectCells(sd.change)).sort()) ===
+     JSON.stringify(['director', 'milestones', 'production status']), JSON.stringify(sheets.projectCells(sd.change)));
+  ok('and can be undone to exactly what was there', JSON.stringify(sd.revert.values) === JSON.stringify({ director: '', prod_status: '', milestones: [] }));
+  ok('the schedule is the same afterwards', JSON.stringify(actions.live(apply(book, sd.change))) === before);
+  ok('a status not on the tracker’s list is refused', !actions.setDetails(book, { title: target.project_title, prod_status: 'Nearly done' }).ok);
+  const withDetails = apply(book, sd.change);
+  withDetails.projects = withDetails.projects.map(p => p.project_title === target.project_title ? { ...p, ...sd.details } : p);
+  ok('saving the same details again changes nothing', /Nothing changed/.test(actions.setDetails(withDetails,
+    { title: target.project_title, director: 'Nica', prod_status: 'In-Production Dub & Sub', milestones: ms }).error || ''));
+
+  // The planner never reads them: the same project plots the same with or without.
+  const dated = { title: 'Overview Probe', client: 'X', deadline: '2027-01-17', mix_level: 'Advanced',
+    dub_from: '2026-11-02', dub_to: '2026-11-22', edit_from: '2026-11-23', edit_to: '2026-11-29', mix_from: '2026-11-30', mix_to: '2026-12-06' };
+  const plain = actions.saveProject(book, dated), rich = actions.saveProject(book, { ...dated, director: 'Rudolf', prod_status: 'VO Dub', milestones: ms });
+  ok('a project plots exactly the same with milestones as without', plain.ok && rich.ok && JSON.stringify(plain.rows) === JSON.stringify(rich.rows),
+     JSON.stringify([plain.rows, rich.rows]));
+  ok('and the save carries the details into the row it writes', rich.project.director === 'Rudolf' && rich.project.milestones.length === 3 &&
+     sheets.projectCells(rich.change).milestones.split('\n').length === 3);
+  ok('a bad milestone stops the save, saying which', !actions.saveProject(book, { ...dated, milestones: [{ type: 'Bill', date: 'soon' }] }).ok);
+
+  const to = actions.setTimeOff(book, { timeoff: [{ type: 'Leave', who: 'John', from: '2026-12-21', to: '2026-12-24' },
+    { type: 'Holiday', from: '2026-12-25', note: 'Christmas' }, { who: 'Kyle', from: '2027-01-04' }] });
+  ok('leave and holidays are accepted, a one-day leave included', to.ok && to.change.timeoff.length === 3 &&
+     to.change.timeoff.find(x => x.who === 'Kyle').to === '2027-01-04', JSON.stringify(to.errors));
+  ok('and touch no booking', to.change.supersede.length === 0 && to.change.append.length === 0);
+  ok('leave with nobody named is refused', !actions.setTimeOff(book, { timeoff: [{ type: 'Leave', from: '2026-12-21' }] }).ok);
+  ok('dates the wrong way round are refused', !actions.setTimeOff(book, { timeoff: [{ who: 'Jek', from: '2026-12-24', to: '2026-12-21' }] }).ok);
+
+  // The Overview itself.
+  const ob = apply(book, sd.change);
+  ob.projects = ob.projects.map(p => p.project_title === target.project_title ? { ...p, ...sd.details } : p);
+  ob.timeoff = to.change.timeoff;
+  const ov = api.overview(ob, { today: '2026-12-16' });
+  ok('it starts four weeks before this week', ov.weeks[0].start === A.weekStart(A.widx('2026-12-16') - 4), ov.weeks[0].start);
+  const row = ov.projects.find(r => r.title === target.project_title);
+  ok('a project carries its milestones in their weeks', row && Object.values(row.milestones).flat().length >= 2, JSON.stringify(row && row.milestones));
+  ok('and its director and status', row.director === 'Nica' && row.prod_status === 'In-Production Dub & Sub');
+  ok('leave and holidays land in their weeks', Object.values(ov.leave).flat().some(x => x.who === 'John') &&
+     Object.values(ov.holidays).flat().some(x => x.note === 'Christmas'));
+  ok('every work cell names its phase and people', ov.projects.every(r => Object.values(r.work).every(c => c.every(x => x.ph && x.who.length))));
+  const cancelled = ob.projects.find(p => p.project_title !== target.project_title && actions.live(ob).some(b => b.project === p.project_title && b.end_date >= '2026-12-01'));
+  const ob2 = JSON.parse(JSON.stringify(ob)); ob2.projects.find(p => p.project_title === cancelled.project_title).status = 'Cancelled';
+  ok('a cancelled project is left out', !api.overview(ob2, { today: '2026-12-16' }).projects.some(r => r.title === cancelled.project_title));
+  // Batches of one show sit together.
+  const ob3 = JSON.parse(JSON.stringify(ob)), titles = ov.projects.map(r => r.title);
+  if (titles.length >= 3) {
+    const a = titles[0], z = titles[titles.length - 1];
+    ob3.projects.forEach(p => { if (p.project_title === a || p.project_title === z) p.series = 'One Show'; });
+    const order = api.overview(ob3, { today: '2026-12-16' }).projects.map(r => r.title);
+    ok('projects in one series sit next to each other', Math.abs(order.indexOf(a) - order.indexOf(z)) === 1, order.join(' | '));
+  }
+}
+
 section('The form reads and checks typed dates (webapp/public/dates.js)');
 {
   const D = require('../webapp/public/dates.js');
