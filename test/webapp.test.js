@@ -1748,47 +1748,114 @@ section('Up to 3 projects at once, through the web app (Rudolf, 2026-10-29)');
   engineModule.loadAppsScript = pinned; fresh();
 }
 
-section('Schedule Overview: milestones, director, status, leave and holidays (Tara, 2026-12-15)');
+section('The blueprint: one project, four pages (Tara, 2026-12-22)');
 {
   const D = require('../webapp/details.js');
   const sheets = require('../webapp/sources/sheets.js');
-  const ms = [{ type: 'delivery', date: '2027-01-08', kind: 'dub', note: 'Eps 1|4\nfinal' }, { type: 'Bill', date: '2027-01-11' },
-    { type: 'Kick off', date: '2026-11-30', kind: 'SUB' }, {}];
-  const c = D.cleanMilestones(ms);
-  ok('milestones are tidied: names fixed, empty rows dropped, sorted by date', c.errors.length === 0 && c.list.length === 3 &&
-     c.list[0].type === 'Kick off' && c.list[1].kind === 'DUB' && c.list[1].note === 'Eps 1 4 final', JSON.stringify(c.list));
-  ok('SUB/DUB only on deliveries', c.list[0].kind === '');
-  ok('the stored cell reads back to the same list', JSON.stringify(D.parseMilestones(D.serializeMilestones(c.list))) === JSON.stringify(c.list),
-     D.serializeMilestones(c.list));
-  ok('a line nobody can read is left out, not guessed at', D.parseMilestones('Delivery | 2027-02-30\nnonsense\nBill | 2027-01-11').length === 1);
-  const bad = D.cleanMilestones([{ type: 'Party', date: '2027-01-01' }, { type: 'Bill', date: '31/12' }, { type: 'Delivery', date: '2027-01-01', kind: 'VO' }]);
-  ok('bad milestones are refused with a reason each', bad.errors.length === 3, JSON.stringify(bad.errors));
+  // What the two sources do with a change that names its fields, applied by the fixture itself.
+  const write = async change => { await fixture.write(change); return fixture.read(); };
+  const rowsOf = (b, t) => actions.live(b).filter(x => x.project === t)
+    .map(x => [x.phase, x.engineer, x.start_date, x.end_date].join(' ')).sort();
+  const boot = (b, t) => api.bootstrap(b).projects.find(p => p.title === t);
 
-  const book = await freshBook();
-  const target = book.projects.find(p => p.deadline >= '2026-12-01') || book.projects[0];
-  const before = JSON.stringify(actions.live(book));
-  const sd = actions.setDetails(book, { title: target.project_title, director: 'Nica', prod_status: 'In-Production Dub & Sub', milestones: ms });
-  ok('saving details touches no booking at all', sd.ok && sd.change.supersede.length === 0 && sd.change.append.length === 0,
-     JSON.stringify(sd.errors || sd.error));
-  ok('and writes only the three detail columns', JSON.stringify(Object.keys(sheets.projectCells(sd.change)).sort()) ===
-     JSON.stringify(['director', 'milestones', 'production status']), JSON.stringify(sheets.projectCells(sd.change)));
-  ok('and can be undone to exactly what was there', JSON.stringify(sd.revert.values) === JSON.stringify({ director: '', prod_status: '', milestones: [] }));
-  ok('the schedule is the same afterwards', JSON.stringify(actions.live(apply(book, sd.change))) === before);
-  ok('a status not on the tracker’s list is refused', !actions.setDetails(book, { title: target.project_title, prod_status: 'Nearly done' }).ok);
-  const withDetails = apply(book, sd.change);
-  withDetails.projects = withDetails.projects.map(p => p.project_title === target.project_title ? { ...p, ...sd.details } : p);
-  ok('saving the same details again changes nothing', /Nothing changed/.test(actions.setDetails(withDetails,
-    { title: target.project_title, director: 'Nica', prod_status: 'In-Production Dub & Sub', milestones: ms }).error || ''));
+  let book = await freshBook();
+  const all = JSON.stringify(actions.live(book));
+  const base = { title: 'Blueprint Probe', client: 'Client A', category: 'Anime · Series', pre_from: '2027-08-02', pre_to: '2027-08-06',
+    dub_from: '2027-08-09', dub_to: '2027-08-27', edit_from: '2027-08-30', edit_to: '2027-09-03', mix_from: '2027-09-06', mix_to: '2027-09-10',
+    deadline: '2027-09-15' };
+  const add = actions.saveOverview(book, base);
+  ok('a project is added from the calendar', add.ok && add.created, JSON.stringify(add.errors));
+  ok('and books nobody', add.change.append.length === 0 && add.change.supersede.length === 0);
+  ok('its three phases wait for engineers', JSON.stringify(add.needs) === '["Dub","Edit","Mix"]', JSON.stringify(add.needs));
+  const cells = sheets.projectCells(add.change);
+  ok('the row keeps the days as typed, Friday included', cells['dub end'] === '2027-08-27' && cells['mix end'] === '2027-09-10' &&
+     cells['pre-production end'] === '2027-08-06' && cells['deadline'] === '2027-09-15' && cells['phases d/e/m'] === '3/1/1', JSON.stringify(cells));
+  book = await write(add.change);
+  ok('every other booking is exactly as it was', JSON.stringify(actions.live(book)) === all);
+  ok('it is on the pages at once, waiting', boot(book, base.title).needs.length === 3 && boot(book, base.title).dates.dub.to === '2027-08-27',
+     JSON.stringify(boot(book, base.title).dates));
 
-  // The planner never reads them: the same project plots the same with or without.
-  const dated = { title: 'Overview Probe', client: 'X', deadline: '2027-01-17', mix_level: 'Advanced',
-    dub_from: '2026-11-02', dub_to: '2026-11-22', edit_from: '2026-11-23', edit_to: '2026-11-29', mix_from: '2026-11-30', mix_to: '2026-12-06' };
-  const plain = actions.saveProject(book, dated), rich = actions.saveProject(book, { ...dated, director: 'Rudolf', prod_status: 'VO Dub', milestones: ms });
-  ok('a project plots exactly the same with milestones as without', plain.ok && rich.ok && JSON.stringify(plain.rows) === JSON.stringify(rich.rows),
-     JSON.stringify([plain.rows, rich.rows]));
-  ok('and the save carries the details into the row it writes', rich.project.director === 'Rudolf' && rich.project.milestones.length === 3 &&
-     sheets.projectCells(rich.change).milestones.split('\n').length === 3);
-  ok('a bad milestone stops the save, saying which', !actions.saveProject(book, { ...dated, milestones: [{ type: 'Bill', date: 'soon' }] }).ok);
+  // Re-plan must not book it behind anyone's back.
+  ok('a re-plan leaves it out until it has engineers', !actions.forReplan(book.projects, actions.live(book)).some(p => p.project_title === base.title));
+
+  // What the calendar refuses, in its own words.
+  const refuse = (over, re) => { const r = actions.saveOverview(book, { ...base, title: 'Other', ...over }); return !r.ok && re.test(r.errors.join(' ')); };
+  ok('no client', refuse({ client: '' }, /client/)); ok('no category', refuse({ category: '' }, /category/));
+  ok('no name', refuse({ title: ' ' }, /name/)); ok('no submission date', refuse({ deadline: '' }, /submission date/));
+  ok('half of pre-production', refuse({ pre_to: '' }, /Pre-production needs both/));
+  ok('pre-production after submission', refuse({ pre_to: '2027-09-20' }, /Pre-production must end by/));
+  ok('days the wrong way round inside one week', refuse({ dub_from: '2027-08-12', dub_to: '2027-08-10' }, /Recording starts after it ends/));
+  ok('a phase past the submission week', refuse({ mix_to: '2027-10-10' }, /must end by the submission date/));
+  const none = { dub_from: '', dub_to: '', edit_from: '', edit_to: '', mix_from: '', mix_to: '' };
+  ok('no dates at all', refuse({ ...none, pre_from: '', pre_to: '' }, /at least one phase/));
+  const preOnly = actions.saveOverview(book, { ...base, ...none, title: 'Pre Only' });
+  ok('pre-production alone is enough to put a project on the calendar', preOnly.ok && preOnly.needs.length === 0, JSON.stringify(preOnly.errors));
+  const twin = actions.saveOverview(book, base);
+  ok('a name already in use is made unique and said so', twin.ok && twin.title !== base.title && twin.renamed.to === twin.title, twin.title);
+  ok('an edit to a project that is gone is refused', !actions.saveOverview(book, { ...base, original_title: 'No Such Show' }).ok);
+
+  // Technical Team assigns; the calendar shows who.
+  const asg = actions.assignEngineers(book, { title: base.title, recordist: 'John', editor: 'Auto', mixer: 'Auto' });
+  ok('engineers are assigned by name or Auto', asg.ok && asg.rows.some(r => r.phase === 'Dub' && r.engineer === 'John') &&
+     ['Dub', 'Edit', 'Mix'].every(ph => asg.rows.some(r => r.phase === ph)), JSON.stringify(asg.errors || asg.rows));
+  book = await write(asg.change);
+  ok('nothing is waiting after that', boot(book, base.title).needs.length === 0);
+  ok('its category and typed days survive the assignment', boot(book, base.title).category === 'Anime · Series' && boot(book, base.title).pre_to === '2027-08-06' &&
+     boot(book, base.title).dates.dub.to >= '2027-08-27', JSON.stringify(boot(book, base.title).dates));
+  ok('assigning it twice is refused', !actions.assignEngineers(book, { title: base.title }).ok);
+  const others = b => JSON.stringify(actions.live(b).filter(x => x.project !== base.title));
+  ok('no other project moved', others(book) === all);
+
+  // Dates changed afterwards: only the phases that moved, with the same people.
+  const before = rowsOf(book, base.title), edit = over => actions.saveOverview(book, { ...base, original_title: base.title, ...over });
+  const due = edit({ deadline: '2027-09-17' });
+  ok('a new submission date touches no booking', due.ok && !due.change.supersede.length && !due.change.append.length && due.moved === null, JSON.stringify(due.errors));
+  const inWeek = edit({ mix_to: '2027-09-09' });
+  ok('nor does a day changed inside its week', inWeek.ok && !inWeek.change.supersede.length && !inWeek.change.append.length);
+  const mv = edit({ mix_from: '2027-09-13', mix_to: '2027-09-17', deadline: '2027-09-22' });
+  ok('a later mix moves the mixer with it', mv.ok && mv.change.append.length === 1 && mv.change.append[0].start_date === '2027-09-13' &&
+     mv.change.append[0].engineer === asg.rows.find(r => r.phase === 'Mix').engineer && mv.change.supersede.length === 1, JSON.stringify(mv.errors || mv.change.append));
+  const longer = edit({ dub_from: '2027-08-09', dub_to: '2027-09-03', edit_from: '2027-09-06', edit_to: '2027-09-10', mix_from: '2027-09-13', mix_to: '2027-09-17', deadline: '2027-09-22' });
+  const dubs = longer.change.append.filter(r => r.phase === 'Dub');
+  ok('a longer recording keeps its recordist to the end', dubs[dubs.length - 1].end_date === '2027-09-05' && dubs.every(r => r.engineer === 'John'), JSON.stringify(dubs));
+  const gone = edit({ mix_from: '', mix_to: '' });
+  ok('a phase taken off frees its mixer', gone.ok && gone.change.supersede.length === 1 && !gone.change.append.length && gone.needs.length === 0, JSON.stringify(gone.errors));
+  const ren = edit({ title: 'Blueprint Renamed' });
+  book = await write(ren.change);
+  ok('a rename keeps every booking', JSON.stringify(rowsOf(book, 'Blueprint Renamed')) === JSON.stringify(before) && !rowsOf(book, base.title).length,
+     JSON.stringify(rowsOf(book, 'Blueprint Renamed')));
+  ok('saving with nothing changed is refused', !actions.saveOverview(book, { ...base, title: 'Blueprint Renamed', original_title: 'Blueprint Renamed' }).ok);
+
+  // Creative Leads.
+  const T1 = 'Blueprint Renamed', live0 = JSON.stringify(actions.live(book));
+  const cr = actions.setCreative(book, { title: T1, director: 'Director A', episodes: '8', vocal_director: '', lyricist: 'Lyricist A',
+    dub_linguist: [{ from: 5, to: 8, name: 'Writer B' }, { from: '1', to: '4', name: 'Writer A' }], sub_linguist: [{ name: 'Writer C' }] });
+  ok('a creative team is saved', cr.ok && cr.creative.episodes === 8 && cr.creative.dub_linguist[0].name === 'Writer A', JSON.stringify(cr.errors));
+  ok('linguists read plainly in the sheet and back', sheets.projectCells(cr.change)['dub linguist'] === '1-4: Writer A\n5-8: Writer B' &&
+     JSON.stringify(D.parseLinguists('1-4: Writer A\n5-8: Writer B')) === JSON.stringify(cr.creative.dub_linguist));
+  ok('only the creative columns are written', Object.keys(sheets.projectCells(cr.change)).length === 6, Object.keys(sheets.projectCells(cr.change)).join());
+  book = await write(cr.change);
+  ok('and nobody is rebooked', JSON.stringify(actions.live(book)) === live0);
+  ok('episodes past the last one are refused', !actions.setCreative(book, { title: T1, episodes: 4, dub_linguist: [{ from: 1, to: 6, name: 'X' }] }).ok);
+  ok('undo puts the team back', cr.revert.values.director === '' && cr.revert.values.dub_linguist.length === 0);
+
+  // Weekly Due Dates.
+  const one = { date: '2027-08-20', name: 'Trailer', note: 'Eps 1|4' };
+  const d1 = actions.setDeliverable(book, { title: T1, item: one });
+  ok('a deliverable is added', d1.ok && sheets.projectCells(d1.change).deliverables === '2027-08-20 | Trailer | Eps 1 4', JSON.stringify(d1.errors || sheets.projectCells(d1.change)));
+  book = await write(d1.change);
+  const d2 = actions.setDeliverable(book, { title: T1, item: { date: '2027-08-11', name: 'ARS' } });
+  book = await write(d2.change);
+  ok('they are kept in date order', boot(book, T1).deliverables.map(x => x.name).join() === 'ARS,Trailer');
+  const d3 = actions.setDeliverable(book, { title: T1, was: d1.item, item: { ...d1.item, date: '2027-08-23' } });
+  ok('one is changed without touching the other', d3.ok && d3.change.project.deliverables.length === 2 && d3.change.project.deliverables[1].date === '2027-08-23');
+  book = await write(d3.change);
+  ok('changing it from an old page is refused', !actions.setDeliverable(book, { title: T1, was: d1.item, item: null }).ok);
+  const d4 = actions.setDeliverable(book, { title: T1, was: d3.item, item: null });
+  ok('one is removed', d4.ok && d4.change.project.deliverables.length === 1 && d4.revert.values.deliverables.length === 2);
+  ok('a date nobody can read is refused', !actions.setDeliverable(book, { title: T1, item: { date: '2027-02-30', name: 'X' } }).ok);
+  ok('a line nobody can read is left out, not guessed at', D.parseDeliverables('2027-02-30 | X\nnonsense\n2027-01-11 | Bill').length === 1);
+  ok('and nobody was rebooked by any of it', JSON.stringify(actions.live(book)) === live0);
 
   const to = actions.setTimeOff(book, { timeoff: [{ type: 'Leave', who: 'John', from: '2026-12-21', to: '2026-12-24' },
     { type: 'Holiday', from: '2026-12-25', note: 'Christmas' }, { who: 'Kyle', from: '2027-01-04' }] });
@@ -1797,30 +1864,31 @@ section('Schedule Overview: milestones, director, status, leave and holidays (Ta
   ok('and touch no booking', to.change.supersede.length === 0 && to.change.append.length === 0);
   ok('leave with nobody named is refused', !actions.setTimeOff(book, { timeoff: [{ type: 'Leave', from: '2026-12-21' }] }).ok);
   ok('dates the wrong way round are refused', !actions.setTimeOff(book, { timeoff: [{ who: 'Jek', from: '2026-12-24', to: '2026-12-21' }] }).ok);
-
-  // The Overview itself.
-  const ob = apply(book, sd.change);
-  ob.projects = ob.projects.map(p => p.project_title === target.project_title ? { ...p, ...sd.details } : p);
-  ob.timeoff = to.change.timeoff;
-  const ov = api.overview(ob, { today: '2026-12-16' });
-  ok('it starts four weeks before this week', ov.weeks[0].start === A.weekStart(A.widx('2026-12-16') - 4), ov.weeks[0].start);
-  const row = ov.projects.find(r => r.title === target.project_title);
-  ok('a project carries its milestones in their weeks', row && Object.values(row.milestones).flat().length >= 2, JSON.stringify(row && row.milestones));
-  ok('and its director and status', row.director === 'Nica' && row.prod_status === 'In-Production Dub & Sub');
-  ok('leave and holidays land in their weeks', Object.values(ov.leave).flat().some(x => x.who === 'John') &&
-     Object.values(ov.holidays).flat().some(x => x.note === 'Christmas'));
-  ok('every work cell names its phase and people', ov.projects.every(r => Object.values(r.work).every(c => c.every(x => x.ph && x.who.length))));
-  const cancelled = ob.projects.find(p => p.project_title !== target.project_title && actions.live(ob).some(b => b.project === p.project_title && b.end_date >= '2026-12-01'));
-  const ob2 = JSON.parse(JSON.stringify(ob)); ob2.projects.find(p => p.project_title === cancelled.project_title).status = 'Cancelled';
-  ok('a cancelled project is left out', !api.overview(ob2, { today: '2026-12-16' }).projects.some(r => r.title === cancelled.project_title));
-  // Batches of one show sit together.
-  const ob3 = JSON.parse(JSON.stringify(ob)), titles = ov.projects.map(r => r.title);
-  if (titles.length >= 3) {
-    const a = titles[0], z = titles[titles.length - 1];
-    ob3.projects.forEach(p => { if (p.project_title === a || p.project_title === z) p.series = 'One Show'; });
-    const order = api.overview(ob3, { today: '2026-12-16' }).projects.map(r => r.title);
-    ok('projects in one series sit next to each other', Math.abs(order.indexOf(a) - order.indexOf(z)) === 1, order.join(' | '));
+  // A week moved by hand stays moved when only the client changes.
+  {
+    let b2 = await freshBook(); b2 = await write(actions.saveOverview(b2, base).change);
+    b2 = await write(actions.assignEngineers(b2, { title: base.title }).change);
+    b2.bookings.forEach(b => { if (b.project === base.title && b.phase === 'Mix' && !b.status) b.engineer = 'Kyle'; });
+    const r = actions.saveOverview(b2, { ...base, original_title: base.title, client: 'Client B' });
+    ok('correcting the client moves nobody', r.ok && !r.change.supersede.length && !r.change.append.length, JSON.stringify(r.change));
+    // One phase dated later: the people already on the others stay.
+    b2 = await freshBook(); b2 = await write(actions.saveOverview(b2, { ...base, mix_from: '', mix_to: '' }).change);
+    b2 = await write(actions.assignEngineers(b2, { title: base.title, recordist: 'John', editor: 'John' }).change);
+    const had = rowsOf(b2, base.title);
+    const later = actions.saveOverview(b2, { ...base, original_title: base.title });
+    ok('a phase added later waits on its own', JSON.stringify(later.needs) === '["Mix"]' && !later.change.append.length, JSON.stringify(later.needs || later.errors));
+    b2 = await write(later.change);
+    ok('a half-assigned project is frozen for a re-plan', (actions.forReplan(b2.projects, actions.live(b2)).find(p => p.project_title === base.title) || {}).locked === true);
+    const mix = actions.assignEngineers(b2, { title: base.title });
+    ok('and assigning it books only that phase', mix.ok && !mix.change.supersede.length && mix.change.append.every(r => r.phase === 'Mix'), JSON.stringify(mix.errors || mix.change.append));
+    b2 = await write(mix.change);
+    ok('the others are untouched', had.every(x => rowsOf(b2, base.title).includes(x)));
+    // The full project form knows nothing of these pages, so it must not blank them.
+    const full = actions.saveProject(b2, { title: base.title, original_title: base.title, client: 'Client A', deadline: '2027-09-15', mix_level: 'Advanced',
+      dub_from: '2027-08-09', dub_to: '2027-08-27', edit_from: '2027-08-30', edit_to: '2027-09-03', mix_from: '2027-09-06', mix_to: '2027-09-10' });
+    ok('the full form carries the category through', full.ok && full.project.category === 'Anime · Series' && full.project.pre_from === '2027-08-02', JSON.stringify(full.errors));
   }
+  fixture._reset();
 }
 
 section('The form reads and checks typed dates (webapp/public/dates.js)');

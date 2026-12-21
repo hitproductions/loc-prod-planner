@@ -18,7 +18,7 @@ const TABS = { projects: 'Projects', bookings: 'Bookings', engineers: 'Engineers
 const EVENTS_TAB = 'History';
 // Who may use the planner (Tara, 2026-10-30). Optional: no tab, no lock.
 const ACCESS_TAB = 'Access';
-// Leave and holidays, shown on the Schedule's Overview (Tara, 2026-12-15). Optional: no tab,
+// Leave and holidays, shown on the Overview Calendar (Tara, 2026-12-15). Optional: no tab,
 // nothing shown. The whole tab is rewritten on each change; it is a short list.
 const TIMEOFF_TAB = 'Time off';
 const TIMEOFF_HEADERS = ['type', 'who', 'from', 'to', 'note'];
@@ -34,8 +34,9 @@ const MANAGED_COLUMNS = ['Status', 'Completed',
   'Dub start', 'Dub end', 'Edit start', 'Edit end', 'Mix start', 'Mix end',
   // The show a project belongs to (2026-10-27).
   'Series',
-  // Tracked for the Overview, never scheduled (2026-12-15).
-  'Director', 'Production status', 'Milestones'];
+  // The Overview Calendar, Creative Leads and Weekly Due Dates pages; never scheduled (2026-12-22).
+  'Director', 'Production status', 'Category', 'Pre-production start', 'Pre-production end', 'Episodes',
+  'Dub linguist', 'Sub linguist', 'Vocal director', 'Lyricist', 'Deliverables'];
 // Row 1 of Projects is a banner, not headers. The other two start at row 1.
 const HEADER_ROW = { Projects: 2, Bookings: 1, Engineers: 1 };
 
@@ -90,7 +91,19 @@ function mapper(headers) {
 // somebody set in the spreadsheet meanwhile.
 // Field name -> Projects column header, for the changes that write only part of a row.
 const FIELD_COLUMN = { locked: 'locked', status: 'status', completed: 'completed', series: 'series',
-  director: 'director', prod_status: 'production status', milestones: 'milestones' };
+  director: 'director', prod_status: 'production status', category: 'category',
+  pre_from: 'pre-production start', pre_to: 'pre-production end', episodes: 'episodes',
+  dub_linguist: 'dub linguist', sub_linguist: 'sub linguist', vocal_director: 'vocal director', lyricist: 'lyricist',
+  deliverables: 'deliverables',
+  // What the Overview Calendar writes: the project itself, without the engine's own columns,
+  // because adding or moving a project there does not plot it (2026-12-22).
+  project_title: 'project', client: 'client', deadline: 'deadline', phases: 'phases d/e/m',
+  dub_weeks: 'dub wks', edit_weeks: 'edit wks', mix_weeks: 'mix wks',
+  dub_from: 'dub start', dub_to: 'dub end', edit_from: 'edit start', edit_to: 'edit end', mix_from: 'mix start', mix_to: 'mix end',
+  mix_level_required: 'mix level', music_songs: 'music', special_project: 'special', atmos_required: 'atmos',
+  recordist_override: 'recordist pick', recordist_override_2: 'recordist pick 2', editor_override: 'editor pick',
+  mixer_override: 'mixer pick' };
+const phasesCell = p => `${p.dub_weeks || 0}/${p.edit_weeks || 0}/${p.mix_weeks || 0}`;
 
 function projectCells(change) {
   const p = change.project;
@@ -104,13 +117,13 @@ function projectCells(change) {
     const out = {};
     change.fields.forEach(f => {
       const col = FIELD_COLUMN[f];
-      if (col) out[col] = f === 'milestones' ? D.serializeMilestones(p.milestones) : p[f];
+      if (col) out[col] = f === 'phases' ? phasesCell(p) : D.FIELDS.includes(f) ? D.toCell(f, p[f]) : p[f];
     });
     return out;
   }
   return {
     'project': p.project_title, 'client': p.client, 'deadline': p.deadline,
-    'phases d/e/m': `${p.dub_weeks}/${p.edit_weeks}/${p.mix_weeks}`,
+    'phases d/e/m': phasesCell(p),
     'mix level': p.mix_level_required,
     'music': p.music_songs, 'special': p.special_project, 'atmos': p.atmos_required,
     'recordist pick': p.recordist_override, 'recordist pick 2': p.recordist_override_2,
@@ -120,8 +133,9 @@ function projectCells(change) {
     'warnings': o.warnings, 'notes': o.notes,
     'status': p.status, 'completed': p.completed,
     'series': p.series || '',
-    'director': p.director || '', 'production status': p.prod_status || '',
-    'milestones': D.serializeMilestones(p.milestones),
+    // Only what the change carries: undefined is skipped, so a save that knows nothing of
+    // these pages cannot blank them.
+    ...D.FIELDS.reduce((o, f) => { if (p[f] !== undefined) o[FIELD_COLUMN[f]] = D.toCell(f, p[f]); return o; }, {}),
     'dub start': p.dub_from || '', 'dub end': p.dub_to || '',
     'edit start': p.edit_from || '', 'edit end': p.edit_to || '',
     'mix start': p.mix_from || '', 'mix end': p.mix_to || '',
@@ -209,10 +223,15 @@ function createSheetsSource(opts) {
           notes: String(p(r, 'Notes') || '').trim(),
           // The show this belongs to. Blank on an older row, which simply has no series.
           series: String(p(r, 'Series') || '').trim().replace(/\s+/g, ' '),
-          // Overview details: tracked, never scheduled (2026-12-15).
+          // The Overview Calendar, Creative Leads and Weekly Due Dates pages; never scheduled.
           director: String(p(r, 'Director') || '').trim(),
           prod_status: String(p(r, 'Production status') || '').trim(),
-          milestones: D.parseMilestones(p(r, 'Milestones')),
+          category: String(p(r, 'Category') || '').trim(),
+          pre_from: isoFrom(p(r, 'Pre-production start')), pre_to: isoFrom(p(r, 'Pre-production end')),
+          episodes: Number(p(r, 'Episodes')) || '',
+          dub_linguist: D.parseLinguists(p(r, 'Dub linguist')), sub_linguist: D.parseLinguists(p(r, 'Sub linguist')),
+          vocal_director: String(p(r, 'Vocal director') || '').trim(), lyricist: String(p(r, 'Lyricist') || '').trim(),
+          deliverables: D.parseDeliverables(p(r, 'Deliverables')),
           // Per-phase dates. Blank on an older row, which then plots backward from its
           // deadline as it always did.
           dub_from: isoFrom(p(r, 'Dub start')), dub_to: isoFrom(p(r, 'Dub end')),
@@ -278,7 +297,7 @@ function createSheetsSource(opts) {
     } catch (e) {
       if (!(e && e.status === 400 && /unable to parse range/i.test(e.message))) throw e;
     }
-    // ---- Time off (optional): leave and holidays for the Overview.
+    // ---- Time off (optional): leave and holidays for the Overview Calendar.
     let timeoff = [];
     try {
       const r = await auth.api(`spreadsheets/${id}/values/` + encodeURIComponent(`${TIMEOFF_TAB}!A:E`) +
@@ -292,9 +311,6 @@ function createSheetsSource(opts) {
     return { engineers, projects, bookings, access, viewers, timeoff };
   }
 
-  // Nothing is ever deleted. A row that stops being true has its status set to
-  // "superseded" and stays in the tab as history — the property that has made every
-  // mistake in the Apps Script version recoverable.
   // Rewrites the Time off tab from a cleaned list, creating the tab the first time.
   async function writeTimeOff(list) {
     const meta = await auth.api(`spreadsheets/${id}?fields=sheets.properties.title`);
@@ -309,6 +325,9 @@ function createSheetsSource(opts) {
       ':clear', { method: 'POST', body: '{}' });
   }
 
+  // Nothing is ever deleted. A row that stops being true has its status set to
+  // "superseded" and stays in the tab as history — the property that has made every
+  // mistake in the Apps Script version recoverable.
   async function write(change) {
     if (change.timeoff && !change.project && !(change.supersede || []).length && !(change.append || []).length) {
       await writeTimeOff(change.timeoff);

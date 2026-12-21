@@ -13,7 +13,8 @@ const READONLY = !!window.READONLY;
 const requestUrl = path =>
   new URL(String(path).replace(/^\/+/, ''), document.baseURI).toString();
 
-let BOOT = null, SCHED = null, VIEW = 'schedule', LAST_MS = null;
+// Planners land on the Overview Calendar, engineers on the schedule (2026-12-22).
+let BOOT = null, SCHED = null, VIEW = READONLY ? 'schedule' : 'calendar', LAST_MS = null;
 let MODE = 'engineer', RANGE = { from: null, to: null };
 
 function scheduleUrl() {
@@ -87,7 +88,7 @@ if (logout) {
     // fresh=1 skips the TTL, so this is a real re-read and not a cache hit.
     BOOT = await get('/api/bootstrap?fresh=1');
     SCHED = await get(scheduleUrl());
-    ANALYSIS = null; REPORT = null; HISTORY = null; OPENED = null; OVERVIEW = null;
+    ANALYSIS = null; REPORT = null; HISTORY = null; OPENED = null;
     paint();
   });
 }
@@ -164,17 +165,9 @@ function scheduleBar() {
   const qs = d.quarters || [];
   const sel = (id, val) => `<select id="${id}"><option value="">any</option>` +
     qs.map(q => `<option${q === val ? ' selected' : ''}>${esc(q)}</option>`).join('') + '</select>';
-  const modes = `<button class="btn small${MODE === 'project' ? ' primary' : ''}" data-mode="project">Projects</button>` +
+  return '<div class="bar-row">' +
+    `<button class="btn small${MODE === 'project' ? ' primary' : ''}" data-mode="project">Projects</button>` +
     `<button class="btn small${MODE === 'engineer' ? ' primary' : ''}" data-mode="engineer">Engineers</button>` +
-    `<button class="btn small${MODE === 'overview' ? ' primary' : ''}" data-mode="overview">Overview</button>`;
-  if (MODE === 'overview') {
-    return '<div class="bar-row">' + modes + '<div class="legend key">' +
-      [['dub', 'Dub'], ['edit', 'Edit'], ['mix', 'Mix']].map(([k, t]) => `<span class="k"><i class="sw" style="background:var(--${k})"></i>${t}</span>`).join('') +
-      Object.keys(MS_CLASS).map(t => `<span class="k"><i class="msk ${MS_CLASS[t]}"></i>${t}</span>`).join('') + '</div>' +
-      '<div class="spacer"></div>' +
-      (READONLY ? '' : '<button class="btn small" id="toEdit">Leave &amp; holidays</button>') + '</div>';
-  }
-  return '<div class="bar-row">' + modes +
     scheduleKey() +
     '<div class="spacer"></div>' +
     `<label class="inline">From</label>${sel('qFrom', RANGE.from)}` +
@@ -198,10 +191,7 @@ function scheduleKey() {
 
 function wireScheduleBar() {
   document.querySelectorAll('[data-mode]').forEach(b =>
-    b.addEventListener('click', () => {
-      MODE = b.dataset.mode;
-      if (MODE === 'overview') { if (OVERVIEW) paint(); else loadOverview(); } else loadSchedule();
-    }));
+    b.addEventListener('click', () => { MODE = b.dataset.mode; loadSchedule(); }));
   const from = $('qFrom'), to = $('qTo');
   const apply = function () {
     let f = from.value || null, t = to.value || null;
@@ -347,149 +337,14 @@ let SHOW_FINISHED = false;
 
 function renderSchedule() {
   const d = SCHED;
-  if (MODE === 'overview' && !isPhone()) return renderOverview();
-  if (d.empty) return '<div class="loading">No bookings yet.</div>';
+  if (d.empty) return teamQueue() + '<div class="loading">No bookings yet.</div>';
   if (isPhone() && d.mode === 'engineer')
     return PV === 'grid' ? renderPhoneGrid() : PV === 'mine' && BOOT.me ? renderPhoneMine() : renderPhoneWeek();
-  if (d.clipped) return scheduleBar() +
+  if (d.clipped) return teamQueue() + scheduleBar() +
     '<div class="loading">No weeks in that range. Widen it or press All.</div>';
-  let h = scheduleBar();
+  let h = teamQueue() + scheduleBar();
   h += d.mode === 'project' ? renderProjectGrid() : renderEngineerGrid();
   return h;
-}
-
-// ---------------------------------------------------------------- Overview
-// The Loc Prod Tracker's 2027 OVERVIEW, inside the planner (Tara, 2026-12-15): leave and
-// holidays on top, then each project as its work (who, week by week, the dub director
-// beside the engineer) and its milestones (deliveries, billing, kick off). Read from the
-// planner's own data; it shows and never schedules.
-const MS_CLASS = { 'Kick off': 'ko', Delivery: 'del', Urgent: 'urg', Bill: 'bill', Collect: 'col' };
-let OVERVIEW = null, TO_OPEN = false;
-
-async function loadOverview() {
-  OVERVIEW = await get('/api/overview');
-  paint();
-}
-
-const dm = iso => { const d = new Date(iso + 'T00:00:00Z'); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
-function spanLabel(from, to) {
-  if (!to || to === from) return dm(from);
-  const a = new Date(from + 'T00:00:00Z'), b = new Date(to + 'T00:00:00Z');
-  return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}\u2013${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}` : `${dm(from)} \u2013 ${dm(to)}`;
-}
-
-function renderOverview() {
-  const o = OVERVIEW;
-  let h = scheduleBar();
-  if (!o) return h + '<div class="loading">Reading\u2026</div>';
-  if (!o.weeks.length) return h + '<div class="loading">Nothing booked from this month on.</div>';
-  const n = o.weeks.length;
-  const wkCls = c => [o.weeks[c].start === o.today_week ? 'now' : '', o.weeks[c].start < o.today_week ? 'past' : ''].filter(Boolean).join(' ');
-  // Two header rows: a month band, and each week's days.
-  let mon = '', days = '';
-  for (let i = 0; i < n;) {
-    const m = o.weeks[i].start.slice(0, 7); let j = i;
-    while (j < n && o.weeks[j].start.slice(0, 7) === m) j++;
-    const d = new Date(o.weeks[i].start + 'T00:00:00Z');
-    mon += `<th colspan="${j - i}">${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}</th>`; i = j;
-  }
-  o.weeks.forEach((w, c) => {
-    const a = new Date(w.start + 'T00:00:00Z'), b = new Date(w.end + 'T00:00:00Z');
-    days += `<th class="${wkCls(c)}">${a.getUTCDate()}\u2013${b.getUTCDate()}</th>`;
-  });
-  const band = (label, map, cls) => `<tr class="ovtop"><td class="c">${label}</td><td class="p"></td>` +
-    o.weeks.map((w, c) => { const xs = map[c] || [];
-      const seen = new Set(), txt = xs.filter(x => { const k = x.who + x.from + x.to; if (seen.has(k)) return false; seen.add(k); return true; })
-        .map(x => esc(cls === 'hol' ? (x.note || spanLabel(x.from, x.to)) : `${x.who} ${spanLabel(x.from, x.to)}`)).join('<br>');
-      return `<td class="${[wkCls(c), xs.length ? cls : ''].filter(Boolean).join(' ')}"${xs.length ? ` title="${esc(xs.map(x => (x.who ? x.who + ', ' : '') + spanLabel(x.from, x.to) + (x.note ? ' \u00b7 ' + x.note : '')).join('\n'))}"` : ''}>${txt}</td>`; }).join('') + '</tr>';
-  let body = band('Leave', o.leave, 'lv') + band('Holidays', o.holidays, 'hol');
-  let lastGroup = null;
-  o.projects.forEach(r => {
-    const group = r.series || r.title;
-    body += `<tr class="${group === lastGroup ? 'gap same' : 'gap'}"><td colspan="${n + 2}"></td></tr>`;
-    lastGroup = group;
-    const work = o.weeks.map((w, c) => {
-      const xs = r.work[c] || [];
-      const blocks = xs.map(x => {
-        const who = x.who.join(' & ');
-        const txt = x.ph === 'Dub' && r.director ? `${r.director} / ${who}` : who;
-        return `<div class="ovb ${x.ph.toLowerCase()}" title="${esc(x.ph + ': ' + txt)}">${esc(txt)}</div>`;
-      }).join('');
-      return `<td class="${wkCls(c)}">${blocks}</td>`;
-    }).join('');
-    body += `<tr class="ovwork"><td class="c">${esc(r.client)}</td><td class="p"><button type="button" class="ovt" data-title="${esc(r.title)}">` +
-      `<b>${esc(r.title)}</b>${r.urgent ? '<span class="ovurg">Urgent</span>' : ''}</button>` +
-      `${r.prod_status ? `<small>${esc(r.prod_status)}</small>` : ''}</td>${work}</tr>`;
-    if (Object.keys(r.milestones).length) {
-      const ms = o.weeks.map((w, c) => `<td class="${wkCls(c)}">` + (r.milestones[c] || []).map(m => {
-        const what = m.type === 'Delivery' && m.kind ? `${m.kind} delivery` : m.type;
-        const sub = [m.note, dm(m.date)].filter(Boolean).join(' \u00b7 ');
-        return `<div class="msc ${MS_CLASS[m.type] || ''}" title="${esc(what + ' \u00b7 ' + sub)}"><b>${esc(what)}</b><small>${esc(sub)}</small></div>`;
-      }).join('') + '</td>').join('');
-      body += `<tr class="ovms"><td class="c"></td><td class="p">Milestones</td>${ms}</tr>`;
-    }
-  });
-  h += `<div class="gridwrap ovwrap"><table class="ovw"><thead><tr class="mon"><th class="c"></th><th class="p"></th>${mon}</tr>` +
-    `<tr class="days"><th class="c">Client</th><th class="p">Project</th>${days}</tr></thead><tbody>${body}</tbody></table></div>`;
-  if (!READONLY && TO_OPEN) h += timeOffEditor(o.timeoff);
-  return h;
-}
-
-function timeOffRow(t) {
-  const types = (BOOT.detail_lists && BOOT.detail_lists.timeoff_types) || ['Leave', 'Holiday'];
-  const val = iso => iso ? esc(dm(iso) + ' ' + iso.slice(0, 4)) : '';
-  return `<div class="tor"><select class="to-type" aria-label="Leave or holiday">${types.map(x => `<option${x === (t.type || 'Leave') ? ' selected' : ''}>${x}</option>`).join('')}</select>` +
-    `<input class="to-who" list="toWho" aria-label="Who" placeholder="Who" value="${esc(t.who || '')}">` +
-    `<input class="to-from" aria-label="From" placeholder="From, e.g. 3 Dec" value="${val(t.from)}">` +
-    `<input class="to-to" aria-label="To" placeholder="To" value="${t.to && t.to !== t.from ? val(t.to) : ''}">` +
-    `<input class="to-note" aria-label="Note" placeholder="Note" value="${esc(t.note || '')}">` +
-    `<button type="button" class="rowdel" aria-label="Remove this row">${XICON}</button></div>`;
-}
-const XICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6"/></svg>';
-
-function timeOffEditor(list) {
-  return '<div class="toed card"><div class="t">Leave &amp; holidays</div>' +
-    `<datalist id="toWho">${(BOOT.engineers || []).map(n => `<option>${esc(n)}</option>`).join('')}</datalist>` +
-    `<div id="toRows">${(list.length ? list : [{}]).map(timeOffRow).join('')}</div>` +
-    '<div class="formactions"><button type="button" class="btn small" id="toAdd">+ Add row</button>' +
-    '<button type="button" class="btn primary" id="toSave">Save</button><button type="button" class="btn" id="toClose">Close</button>' +
-    '<span class="formnote" id="toNote"></span></div><div id="toOut"></div></div>';
-}
-
-function wireOverview() {
-  const tog = $('toEdit');
-  if (tog) tog.addEventListener('click', () => { TO_OPEN = !TO_OPEN; paint(); if (TO_OPEN) $('toRows').scrollIntoView({ block: 'nearest' }); });
-  document.querySelectorAll('.ovt[data-title]').forEach(b => b.addEventListener('click', () => {
-    VIEW = 'projects';
-    document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x.dataset.view === 'projects'));
-    paint(); openForm(b.dataset.title);
-  }));
-  // Open on this week, with two weeks before it in view.
-  const wrap = document.querySelector('.ovwrap'), now = wrap && wrap.querySelector('thead tr.days th.now');
-  if (wrap && now) {
-    const fixed = wrap.querySelector('thead tr.days th.p').getBoundingClientRect().right - wrap.getBoundingClientRect().left;
-    wrap.scrollLeft = Math.max(0, now.offsetLeft - fixed - now.offsetWidth * 2);
-  }
-  if (!$('toRows')) return;
-  const iso = v => { const t = parseDay(v); return t == null || Number.isNaN(t) ? (String(v).trim() ? 'bad' : '') : isoOf(t); };
-  $('toRows').addEventListener('click', e => { const d = e.target.closest('.rowdel'); if (d) d.closest('.tor').remove(); });
-  $('toAdd').addEventListener('click', () => $('toRows').insertAdjacentHTML('beforeend', timeOffRow({})));
-  $('toClose').addEventListener('click', () => { TO_OPEN = false; paint(); });
-  $('toSave').addEventListener('click', async () => {
-    const rows = [...document.querySelectorAll('#toRows .tor')].map(r => ({
-      type: r.querySelector('.to-type').value, who: r.querySelector('.to-who').value.trim(),
-      from: iso(r.querySelector('.to-from').value), to: iso(r.querySelector('.to-to').value),
-      note: r.querySelector('.to-note').value.trim() }));
-    if (rows.some(r => r.from === 'bad' || r.to === 'bad')) {
-      $('toOut').innerHTML = '<div class="errs">A date could not be read. Type it like 3 Dec or 2026-12-03.</div>'; return;
-    }
-    $('toSave').disabled = true;
-    const r = await post('/api/set-timeoff', { timeoff: rows });
-    $('toSave').disabled = false;
-    if (!r.ok) { $('toOut').innerHTML = `<div class="errs">${esc(r.error || 'Not saved.')}</div>`; return; }
-    if (r.boot) BOOT = r.boot;
-    TO_OPEN = false; OVERVIEW = null; loadOverview();
-  });
 }
 
 // ---------------------------------------------------------------- phone: one week at a time
@@ -902,7 +757,7 @@ function wireProjects() {
   const sb = $('pSearch');
   if (sb) { sb.addEventListener('input', () => { SEARCH = sb.value; applySearch(); }); applySearch(); }
   const add = $('addBtn');
-  if (add) add.addEventListener('click', () => openForm(null));
+  if (add) add.addEventListener('click', () => projectForm(null));
   const td = $('toggleDone');
   if (td) td.addEventListener('click', () => { SHOW_DONE = !SHOW_DONE; paint(); });
   document.querySelectorAll('[data-sort]').forEach(b =>
@@ -1090,6 +945,8 @@ let HP = 0; const HPAGE = 25;
 const KIND = {
   'save-project': 'Saved a project', 'reassign': 'Moved a week', 'undo': 'Undid a move',
   'set-status': 'Completed, cancelled or reopened', 'set-lock': 'Locked or unlocked', 'set-series': 'Series set',
+  'save-overview': 'Overview Calendar', 'assign': 'Assigned engineers', 'set-creative': 'Creative team',
+  'set-deliverable': 'Deliverable', 'set-timeoff': 'Leave and holidays',
   'replan-apply': 'Re-plan applied', 'rollback': 'Rolled back', 'clear-ghosts': 'Cleared ghosts',
 };
 const kindLabel = a => KIND[a] || a;
@@ -1862,7 +1719,8 @@ function closeCal() {
   CAL = null;
 }
 
-function openCal(box, anchor) {
+// `done` runs after a day is picked; without one, the project form redraws its weeks.
+function openCal(box, anchor, done) {
   closeCal();
   const t = parseDay(box.value);
   const seed = new Date(t != null && !Number.isNaN(t) ? t : Date.parse(BOOT.today_week + 'T00:00:00Z'));
@@ -1871,7 +1729,7 @@ function openCal(box, anchor) {
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Pick a date');
   anchor.appendChild(el);
-  CAL = { el, box, y: seed.getUTCFullYear(), m: seed.getUTCMonth(),
+  CAL = { el, box, done: done || drawDates, y: seed.getUTCFullYear(), m: seed.getUTCMonth(),
     outside: e => { if (!el.contains(e.target) && !e.target.closest('.cal')) closeCal(); },
     key: e => { if (e.key === 'Escape') { e.preventDefault(); closeCal(); box.focus(); } } };
   document.addEventListener('mousedown', CAL.outside, true);
@@ -1904,7 +1762,8 @@ function drawCal() {
   el.querySelectorAll('.calday').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
     box.value = dayLabel(Number(b.dataset.t));
-    closeCal(); box.focus(); drawDates();
+    const done = CAL.done;
+    closeCal(); box.focus(); done();
   }));
 }
 
@@ -2045,19 +1904,6 @@ function openForm(title) {
           <label for="f_mixer">Mixer</label><select id="f_mixer">${opts(p && p.mixer_pick)}</select></div>
       </div>
     </div>
-    <div class="details">
-      <div class="pickhead">Overview details \u2014 shown on Schedule \u2192 Overview, never used for booking</div>
-      <div class="drow">
-        <div class="f"><label for="f_director">Dub director</label>
-          <input type="text" id="f_director" placeholder="optional, e.g. Nica" autocomplete="off" value="${p ? esc(p.director || '') : ''}"></div>
-        <div class="f"><label for="f_pstatus">Production status</label><select id="f_pstatus">${
-          ((BOOT.detail_lists && BOOT.detail_lists.statuses) || ['']).map(x => `<option value="${esc(x)}"${p && (p.prod_status || '') === x ? ' selected' : ''}>${x ? esc(x) : '\u2014'}</option>`).join('')}</select></div>
-      </div>
-      <span class="lab">Milestones</span>
-      <div id="msRows" class="msrows">${(p && p.milestones && p.milestones.length ? p.milestones : []).map(msRow).join('')}</div>
-      <div class="formactions inline"><button type="button" class="btn small" id="msAdd">+ Add milestone</button>
-        ${p ? '<button type="button" class="btn small" id="f_details">Save details only</button><span class="formnote" id="f_dnote"></span>' : ''}</div>
-    </div>
     <div class="formactions">
       <button class="btn" id="f_check" title="Shows who would do it and when \u2014 saves nothing">Check availability</button>
       <button class="btn primary" id="f_save">${p ? 'Save &amp; re-plot' : 'Plot &amp; save'}</button>
@@ -2074,7 +1920,6 @@ function openForm(title) {
   wireDates();
   wireTitle(p);
   wireSeries(p);
-  wireDetails(p);
 
   $('formHost').scrollIntoView({ block: 'nearest' });
   $('f_check').addEventListener('click', () => submitForm(p, true));
@@ -2138,56 +1983,8 @@ function formValues(p, dryRun) {
     music: $('f_music').checked, special: $('f_special').checked, atmos: $('f_atmos').checked,
     recordist: $('f_rec').value, recordist2: $('f_rec2').value,
     editor: $('f_ed').value, mixer: $('f_mixer').value,
-    ...detailValues(),
     dry_run: dryRun,
   };
-}
-
-// ---- Overview details on the form: director, production status, milestones (2026-12-15).
-function msRow(m) {
-  const L = BOOT.detail_lists || { types: ['Kick off', 'Delivery', 'Bill', 'Collect', 'Urgent'], kinds: ['', 'SUB', 'DUB'] };
-  const val = m && m.date ? esc(dayLabel(Date.parse(m.date + 'T00:00:00Z'))) : '';
-  const type = (m && m.type) || 'Delivery';
-  return `<div class="msr"><span class="msk ${MS_CLASS[type] || ''}"></span>` +
-    `<select class="ms-type" aria-label="Milestone">${L.types.map(x => `<option${x === type ? ' selected' : ''}>${x}</option>`).join('')}</select>` +
-    `<input class="ms-date" aria-label="Date" placeholder="Date, e.g. 2 Nov" value="${val}" autocomplete="off">` +
-    `<select class="ms-kind" aria-label="SUB or DUB"${type === 'Delivery' ? '' : ' hidden'}>${L.kinds.map(x => `<option value="${x}"${x === ((m && m.kind) || '') ? ' selected' : ''}>${x || 'Sub or dub?'}</option>`).join('')}</select>` +
-    `<input class="ms-note" aria-label="Note" placeholder="Note, e.g. Eps 7-8" value="${esc((m && m.note) || '')}" autocomplete="off">` +
-    `<button type="button" class="rowdel" aria-label="Remove this milestone">${XICON}</button></div>`;
-}
-
-function detailValues() {
-  const iso = v => { const t = parseDay(v); return t == null || Number.isNaN(t) ? String(v).trim() : isoOf(t); };
-  return {
-    director: $('f_director') ? $('f_director').value.trim() : '',
-    prod_status: $('f_pstatus') ? $('f_pstatus').value : '',
-    milestones: [...document.querySelectorAll('#msRows .msr')].map(r => ({
-      type: r.querySelector('.ms-type').value, date: iso(r.querySelector('.ms-date').value),
-      kind: r.querySelector('.ms-type').value === 'Delivery' ? r.querySelector('.ms-kind').value : '',
-      note: r.querySelector('.ms-note').value.trim() })),
-  };
-}
-
-function wireDetails(p) {
-  const rows = $('msRows');
-  if (!rows) return;
-  rows.addEventListener('click', e => { const d = e.target.closest('.rowdel'); if (d) d.closest('.msr').remove(); });
-  rows.addEventListener('change', e => {
-    const t = e.target.closest('.ms-type'); if (!t) return;
-    const r = t.closest('.msr');
-    r.querySelector('.ms-kind').hidden = t.value !== 'Delivery';
-    r.querySelector('.msk').className = 'msk ' + (MS_CLASS[t.value] || '');
-  });
-  $('msAdd').addEventListener('click', () => { rows.insertAdjacentHTML('beforeend', msRow({})); rows.lastElementChild.querySelector('.ms-date').focus(); });
-  const save = $('f_details');
-  if (save) save.addEventListener('click', async () => {
-    save.disabled = true;
-    const r = await post('/api/set-details', { title: p.title, ...detailValues() });
-    save.disabled = false;
-    if (!r.ok) { $('f_dnote').textContent = r.error || (r.errors || []).join(' '); return; }
-    absorb(r);
-    if (VIEW === 'projects') { openForm(p.title); $('f_dnote').textContent = 'Saved. The schedule did not change.'; }
-  });
 }
 
 // "Continues" / "new to series" beside an engineer, when the project has a series with history
@@ -2249,7 +2046,8 @@ async function submitForm(p, dryRun) {
   $('f_out').innerHTML = h;
 }
 
-const VIEWS = { schedule: renderSchedule, projects: renderProjects,
+const VIEWS = { calendar: renderCalendar, creative: renderCreative, weekly: renderWeekly,
+                schedule: renderSchedule, projects: renderProjects,
                 analysis: renderAnalysis, replan: renderReplan,
                 report: renderReport, history: renderHistory };
 let ANALYSIS = null, HISTORY = null, OPENED = null, REPORT = null, MONTH = null;
@@ -2287,8 +2085,12 @@ function placeSchedule() {
 function paint() {
   syncTop();
   closeCal();          // its listeners live on document; a repaint must not orphan them
+  paintNav();
   $('view').innerHTML = (VIEWS[VIEW] || renderSchedule)();
   topRight();
+  if (VIEW === 'calendar') { wireCalendar(); return; }
+  if (VIEW === 'creative') { wireCreative(); return; }
+  if (VIEW === 'weekly') { wireWeekly(); return; }
   if (VIEW === 'analysis') {
     if (!ANALYSIS) loadAnalysis();
     else wireAnalysis();
@@ -2297,10 +2099,6 @@ function paint() {
   if (VIEW === 'report') { if (!REPORT) loadReport(); else wireReport(); return; }
   if (VIEW === 'history') { if (!HISTORY) loadHistory(); else wireHistory(); return; }
   if (VIEW === 'replan') { wireReplan(); return; }
-  if (VIEW === 'schedule' && MODE === 'overview' && !isPhone()) {
-    if (!OVERVIEW) { loadOverview(); return; }
-    wireScheduleBar(); wireOverview(); return;
-  }
   if (VIEW === 'schedule') {
     if (document.querySelector('.pw')) {
       if (document.querySelector('.pg')) {
@@ -2316,6 +2114,7 @@ function paint() {
       else wirePhoneWeek();
       return;
     }
+    wireTeamQueue();
     wireScheduleBar();
     placeSchedule();
     wireColumnHover();
@@ -2437,7 +2236,6 @@ async function confirmMove(move) {
 // for. Re-asking is what made the old app feel slow, and a second read is also how it
 // managed to keep showing the previous plan.
 function absorb(r) {
-  OVERVIEW = null;
   if (r.boot) BOOT = r.boot;
   if (r.schedule) SCHED = r.schedule;
   paint();
@@ -2462,13 +2260,7 @@ async function post(path, body) {
   return out;
 }
 
-document.querySelectorAll('.nav button').forEach(b => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x === b));
-    VIEW = b.dataset.view;
-    paint();               // no fetch — both views come from what we already hold
-  });
-});
+wireNav();                   // no fetch — every page comes from what we already hold
 
 (async () => {
   BOOT = await get('/api/bootstrap');

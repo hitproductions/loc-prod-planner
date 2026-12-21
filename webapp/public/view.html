@@ -3,13 +3,18 @@
 <title>Schedule — Loc Prod Planner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="./app.css">
-<!-- The same Schedule page, with nothing to press. It loads the SAME app.js and the
-     same stylesheet, so it cannot drift from the real thing the way a second
-     hand-written page would. Only the Schedule tab is offered. -->
+<!-- The same pages, with nothing to press. It loads the SAME scripts and stylesheet, so it
+     cannot drift from the real thing the way a second hand-written page would. Of
+     Technical Team only the Schedule is offered. -->
 <script>window.READONLY = true;</script>
 <div class="top">
   <div class="brand">Loc Prod Planner</div>
-  <div class="nav"><button class="on" data-view="schedule">Schedule</button></div>
+  <div class="nav">
+    <button data-page="calendar" data-label="Overview Calendar">Overview Calendar</button>
+    <button class="on" data-page="team" data-view="schedule" data-label="Technical Team">Technical Team</button>
+    <button data-page="creative" data-label="Creative Leads">Creative Leads</button>
+    <button data-page="weekly" data-label="Weekly Due Dates">Weekly Due Dates</button>
+  </div>
   <div class="right" id="topright"></div>
 </div>
 <main>
@@ -17,4 +22,5 @@
 </main>
 <script src="./dates.js"></script>
 <script src="./titles.js"></script>
+<script src="./pages.js"></script>
 <script src="./app.js"></script>

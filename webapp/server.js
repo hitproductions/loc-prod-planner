@@ -135,7 +135,6 @@ const ROUTES = {
   '/api/schedule':  (b, q) => api.schedule(b, { mode: q.get('mode'), from: q.get('from'), to: q.get('to') }),
   '/api/analysis':  (b, q) => api.analysis(b, { from: q.get('from') }),
   '/api/report':    (b, q) => api.report(b, { month: q.get('month') }),
-  '/api/overview':  (b, q) => api.overview(b, { from: q.get('from') }),
 };
 
 // Actions are pure too: book + payload -> a change set. The route applies it and hands
@@ -154,7 +153,10 @@ const ACTIONS = {
   '/api/set-status':    (b, p) => actions.setStatus(b, p),
   '/api/set-lock':      (b, p) => actions.setLock(b, p),
   '/api/set-series':    (b, p) => actions.setSeries(b, p),
-  '/api/set-details':   (b, p) => actions.setDetails(b, p),
+  '/api/save-overview': (b, p) => actions.saveOverview(b, p),
+  '/api/assign':        (b, p) => actions.assignEngineers(b, p),
+  '/api/set-creative':  (b, p) => actions.setCreative(b, p),
+  '/api/set-deliverable': (b, p) => actions.setDeliverable(b, p),
   '/api/set-timeoff':   (b, p) => actions.setTimeOff(b, p),
   '/api/clear-ghosts':  (b, p) => actions.clearOrphans(b, p),
   '/api/replan':        (b, p) => previewReplan(b, p),      // async
@@ -230,7 +232,12 @@ function describe(path, r) {
   if (path === '/api/set-lock') {
     return `${r.locked ? 'Locked' : 'Unlocked'} ${r.title}`;
   }
-  if (path === '/api/set-details') return `Milestones and details updated for ${r.title}`;
+  if (path === '/api/save-overview') {
+    return r.created ? `Added ${r.title}` : `${r.title}: ${r.changed}` + (r.moved ? `, ${r.moved.join(' and ')} moved with the dates` : '');
+  }
+  if (path === '/api/assign') return `Engineers assigned to ${r.title}: ${r.people.join(', ')}`;
+  if (path === '/api/set-creative') return `Creative team updated for ${r.title}`;
+  if (path === '/api/set-deliverable') return `${r.title}: ${r.what}`;
   if (path === '/api/set-timeoff') return `Leave and holidays updated (${r.count} ${r.count === 1 ? 'entry' : 'entries'})`;
   if (path === '/api/set-series') {
     return r.series ? `${r.title} put in the series ${r.series}` : `${r.title} taken out of its series`;

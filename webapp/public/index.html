@@ -5,18 +5,26 @@
 <div class="top">
   <div class="brand">Loc Prod Planner</div>
   <div class="nav">
-    <button class="on" data-view="schedule">Schedule</button>
-    <button data-view="projects">Projects</button>
-    <button data-view="analysis">Analysis</button>
-    <button data-view="replan">Re-plan</button>
-    <button data-view="report">Report</button>
-    <button data-view="history">History</button>
+    <button class="on" data-page="calendar" data-label="Overview Calendar">Overview Calendar</button>
+    <button data-page="team" data-label="Technical Team">Technical Team</button>
+    <button data-page="creative" data-label="Creative Leads">Creative Leads</button>
+    <button data-page="weekly" data-label="Weekly Due Dates">Weekly Due Dates</button>
   </div>
   <div class="right" id="topright"></div>
+</div>
+<!-- Technical Team is the planner as it was, with its own pages under it. -->
+<div class="subnav" id="subnav" hidden>
+  <button data-view="schedule">Schedule</button>
+  <button data-view="projects">Projects</button>
+  <button data-view="analysis">Analysis</button>
+  <button data-view="replan">Re-plan</button>
+  <button data-view="report">Report</button>
+  <button data-view="history">History</button>
 </div>
 <main>
   <div id="view"><div class="loading">Reading the book…</div></div>
 </main>
 <script src="./dates.js"></script>
 <script src="./titles.js"></script>
+<script src="./pages.js"></script>
 <script src="./app.js"></script>

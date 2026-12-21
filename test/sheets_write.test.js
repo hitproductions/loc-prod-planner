@@ -121,22 +121,24 @@ if (TEST_ID === LIVE_ID) {
        rows.every(b => api.engine.widx(b.start_date) <= api.engine.widx(b.end_date)));
   }
 
-  section('Overview details: milestones, director, status and the Time off tab (2026-12-15)');
+  section('The blueprint pages: calendar dates, creative team, deliverables and the Time off tab (2026-12-22)');
   {
     let book = await src().read();
-    const ms = [{ type: 'Delivery', date: '2026-12-04', kind: 'DUB', note: 'Eps 1-4' }, { type: 'Bill', date: '2026-12-18', note: '' }];
-    const d = actions.setDetails(book, { title: 'Test Delta', director: 'Nica / Rona', prod_status: 'VO Dub', milestones: ms });
-    ok('the details change is accepted', d.ok === true, JSON.stringify(d.errors || d.error));
-    ok('and writes no booking', d.change.supersede.length === 0 && d.change.append.length === 0);
-    await src().write(d.change);
-    book = await src().read();
-    const p = book.projects.find(x => x.project_title === 'Test Delta');
-    ok('milestones round-trip through the sheet', JSON.stringify(p.milestones) === JSON.stringify([
-      { type: 'Delivery', date: '2026-12-04', kind: 'DUB', note: 'Eps 1-4' }, { type: 'Bill', date: '2026-12-18', kind: '', note: '' }]),
-       JSON.stringify(p.milestones));
-    ok('so do the director and the production status', p.director === 'Nica / Rona' && p.prod_status === 'VO Dub',
-       p.director + ' / ' + p.prod_status);
-    ok('and the series written earlier is untouched', p.series === 'Test Show', p.series);
+    const T = 'Test Delta', step = async r => { if (!r.ok) return r; await src().write(r.change); book = await src().read(); return r; };
+    const find = () => book.projects.find(x => x.project_title === T);
+    const c = await step(actions.setCreative(book, { title: T, director: 'Director A', episodes: 8,
+      dub_linguist: [{ from: 1, to: 4, name: 'Writer A' }, { from: 5, to: 8, name: 'Writer B' }], sub_linguist: [{ name: 'Writer C' }] }));
+    ok('the creative team is accepted', c.ok === true, JSON.stringify(c.errors));
+    ok('and round-trips, per episode included', find().director === 'Director A' && Number(find().episodes) === 8 &&
+       JSON.stringify(find().dub_linguist) === JSON.stringify(c.creative.dub_linguist) && find().sub_linguist[0].name === 'Writer C', JSON.stringify(find()));
+    const d = await step(actions.setDeliverable(book, { title: T, item: { date: '2026-12-04', name: 'Trailer', note: 'Eps 1-4' } }));
+    ok('a deliverable round-trips through the sheet', d.ok && JSON.stringify(find().deliverables) === JSON.stringify([d.item]), JSON.stringify(find().deliverables));
+    const n = await step(actions.saveOverview(book, { title: 'Test Calendar', client: 'Client A', category: 'Anime \u00b7 Series', deadline: '2027-09-15',
+      pre_from: '2027-08-02', pre_to: '2027-08-06', dub_from: '2027-08-09', dub_to: '2027-08-27' }));
+    const made = book.projects.find(x => x.project_title === 'Test Calendar');
+    ok('a project added on the calendar keeps its days and books nobody', n.ok && made && made.dub_to === '2027-08-27' && made.pre_to === '2027-08-06' &&
+       made.category === 'Anime \u00b7 Series' && !book.bookings.some(b => b.project === 'Test Calendar'), JSON.stringify(n.errors || made));
+    ok('and the series written earlier is untouched', find().series === 'Test Show', find().series);
     const t = actions.setTimeOff(book, { timeoff: [{ type: 'Leave', who: 'John', from: '2026-12-21', to: '2026-12-24' },
       { type: 'Holiday', from: '2026-12-25', note: 'Christmas' }] });
     ok('the leave list is accepted', t.ok === true, JSON.stringify(t.errors));
