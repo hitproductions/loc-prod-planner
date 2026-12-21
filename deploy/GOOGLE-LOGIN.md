@@ -60,7 +60,7 @@ A signed-in person whose address is in that column gets the read-only engineer v
 
 **An engineer with no address in the column can edit.** Fill it in for everyone, Daryl included, before sharing the link.
 
-The separate read-only site (`planner-view`) is **no longer used** (Tara, 2026-12-22). Do not deploy it or share its link.
+The separate read-only site (`planner-view`) was deleted on 22 Dec 2026. Its old link no longer works.
 
 ## Locking it to a few people: the Access tab
 

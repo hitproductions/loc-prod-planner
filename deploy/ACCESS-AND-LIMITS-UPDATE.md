@@ -26,7 +26,8 @@ work with the Lokal sign-in.
    `origin/main` and resolve as usual.
 
 2. **Rebuild and restart** the `planner` service, the same way you deploy now. (The separate
-   read-only service, `planner-view`, is no longer used as of 22 Dec 2026.)
+   read-only service, `planner-view`, was removed on 22 Dec 2026: stop it once with
+   `docker rm -f planner-view`.)
    App files changed, so rebuild the image rather than only restarting the old one.
 
 3. **Update every running copy together.** The Cloud Run editing copy is already on this

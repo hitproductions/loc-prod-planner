@@ -9,7 +9,7 @@ names in the sample data under `validation/`.
 |---|---|
 | this repo | the app, its tests, and the Apps Script version it replaced |
 | `Dockerfile` (repo root) | image definition — no build step, no dependencies |
-| `deploy/docker-compose.planner.yml` | the service to add beside the n8n stack (`planner`; `planner-view` in it is unused) |
+| `deploy/docker-compose.planner.yml` | the service to add beside the n8n stack |
 | `planner-key.json` | **sent separately.** A credential. |
 
 Start here, then `webapp/README.md` if you want to know how the app is put together.
@@ -54,8 +54,14 @@ second copy would issue preview tokens the first does not recognise.
 Engineers use the same link. The server recognises them from their sign-in and gives them the
 read-only view, refusing any change they send. See `ACCESS-AND-LIMITS-UPDATE.md`.
 
-A second, read-only service (`planner-view`, 8128) is **no longer used** (Tara, 2026-12-22). The
-compose file still defines it; name `planner` on the command line to leave it out.
+There used to be a second, read-only service (`planner-view`, 8128). It was removed on 22 Dec 2026.
+Updating does not stop a copy that is already running, so on a server that had it, run this once:
+
+```bash
+docker rm -f planner-view
+```
+
+Then remove its hostname (`schedule.hitpromanila.net`) from the proxy if it was set up.
 
 ## Environment
 

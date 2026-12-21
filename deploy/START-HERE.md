@@ -47,16 +47,16 @@ already in `.gitignore`, so it cannot be committed by accident.
 
 ```bash
 PLANNER_SHEET_ID=1_9A1gzFlr8xOkmmzRdH75JBS5KmkqEoS0lLO3GWOGiQ \
-  docker compose -f deploy/docker-compose.planner.yml up -d --build planner
+  docker compose -f deploy/docker-compose.planner.yml up -d --build
 ```
 
 - `planner` on **8127** — the app. Reads and writes the sheet.
+
 One thing that matters, explained in `deploy/DEPLOY.md`: **run exactly one `planner`.** It holds
 re-plan state in memory; a second copy would hand out tokens the first does not recognise.
 
 There is no separate read-only site any more (Tara, 2026-12-22). Engineers use the same link and
-get the read-only view from their sign-in. The compose file still defines `planner-view`; naming
-`planner` in the command leaves it out.
+get the read-only view from their sign-in.
 
 **4. One hostname through Cloudflare**
 
