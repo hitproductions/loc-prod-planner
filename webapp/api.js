@@ -5,6 +5,7 @@
 // The engine itself is never reimplemented here — that is core/engine.js, the same
 // source the Apps Script app runs.
 const { loadAppsScript } = require('../core/engine.js');
+const D = require('./details.js');
 const A = loadAppsScript();
 
 const yes = v => /^yes$/i.test(String(v == null ? '' : v).trim());
@@ -104,6 +105,16 @@ function phaseDates(p, rows) {
   return out;
 }
 
+// The phases that have weeks and nobody on them, for an open project. An older combined
+// Dub+Edit row counts for both.
+function needsEngineers(p, rows) {
+  if (p.status) return [];
+  const on = new Set();
+  rows.forEach(b => { if (b.project === p.project_title) b.phase.split('+').forEach(x => on.add(x)); });
+  return [['Dub', 'dub'], ['Edit', 'edit'], ['Mix', 'mix']]
+    .filter(([ph, k]) => (Number(p[k + '_weeks']) > 0 || p[k + '_from']) && !on.has(ph)).map(x => x[0]);
+}
+
 function bootstrap(book, opts) {
   const rows = live(book);
   // `opts.today` lets a test pin the clock; the server never passes it.
@@ -117,11 +128,16 @@ function bootstrap(book, opts) {
     roster: book.engineers.map(({ email, ...e }) => e),
     // Offered as suggestions on the form, not a closed list — a new client should not
     // need a code change to be typed in.
+    lists: { categories: D.CATEGORIES, statuses: D.STATUSES, deliverables: D.DELIVERABLES },
+    timeoff: book.timeoff || [],
+    today,
     clients: [...new Set(book.projects.map(p => String(p.client || '').trim())
       .filter(Boolean))].sort(),
     projects: book.projects.map(p => ({
       title: p.project_title, client: p.client, deadline: p.deadline,
       series: p.series || '',
+      // The Overview Calendar, Creative Leads and Weekly Due Dates pages (2026-12-22).
+      ...D.carry(p), needs: needsEngineers(p, rows),
       dub: p.dub_weeks, edit: p.edit_weeks, mix: p.mix_weeks,
       dates: phaseDates(p, rows),
       mix_level: p.mix_level_required,
@@ -519,5 +535,5 @@ function report(book, opts) {
   };
 }
 
-module.exports = { bootstrap, schedule, analysis, report, depths, projectDepth,
+module.exports = { bootstrap, schedule, analysis, report, depths, projectDepth, phaseDates, needsEngineers,
                    orphans, todayLocal, engine: A };

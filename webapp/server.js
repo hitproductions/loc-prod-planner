@@ -153,6 +153,11 @@ const ACTIONS = {
   '/api/set-status':    (b, p) => actions.setStatus(b, p),
   '/api/set-lock':      (b, p) => actions.setLock(b, p),
   '/api/set-series':    (b, p) => actions.setSeries(b, p),
+  '/api/save-overview': (b, p) => actions.saveOverview(b, p),
+  '/api/assign':        (b, p) => actions.assignEngineers(b, p),
+  '/api/set-creative':  (b, p) => actions.setCreative(b, p),
+  '/api/set-deliverable': (b, p) => actions.setDeliverable(b, p),
+  '/api/set-timeoff':   (b, p) => actions.setTimeOff(b, p),
   '/api/clear-ghosts':  (b, p) => actions.clearOrphans(b, p),
   '/api/replan':        (b, p) => previewReplan(b, p),      // async
   '/api/replan-apply':  (b, p) => applyReplan(b, p),
@@ -190,6 +195,8 @@ async function rollback(book, p) {
   }
 
   const change = { supersede: undoAppended, revive };
+  // Leave and holidays are one list, so undoing a change puts the whole previous list back.
+  if (restore && Array.isArray(restore.timeoff)) change.timeoff = restore.timeoff;
   if (restore && restore.title) {
     if (restore.project) {
       // A whole row, including its title — this is how undoing a rename puts the name
@@ -225,6 +232,13 @@ function describe(path, r) {
   if (path === '/api/set-lock') {
     return `${r.locked ? 'Locked' : 'Unlocked'} ${r.title}`;
   }
+  if (path === '/api/save-overview') {
+    return r.created ? `Added ${r.title}` : `${r.title}: ${r.changed}` + (r.moved ? `, ${r.moved.join(' and ')} moved with the dates` : '');
+  }
+  if (path === '/api/assign') return `Engineers assigned to ${r.title}: ${r.people.join(', ')}`;
+  if (path === '/api/set-creative') return `Creative team updated for ${r.title}`;
+  if (path === '/api/set-deliverable') return `${r.title}: ${r.what}`;
+  if (path === '/api/set-timeoff') return `Leave and holidays updated (${r.count} ${r.count === 1 ? 'entry' : 'entries'})`;
   if (path === '/api/set-series') {
     return r.series ? `${r.title} put in the series ${r.series}` : `${r.title} taken out of its series`;
   }

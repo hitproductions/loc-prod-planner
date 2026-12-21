@@ -65,11 +65,14 @@ var P_COL = {
   // episode batches so the planner can keep the same people on a series (Tara, 2026-10-27).
   // Typed by whoever adds the project, or straight into this column.
   SERIES: 31,
+  // The Overview Calendar, Creative Leads and Weekly Due Dates pages; never scheduled (2026-12-22).
+  DIRECTOR: 32, PROD_STATUS: 33, CATEGORY: 34, PRE_START: 35, PRE_END: 36, EPISODES: 37,
+  DUB_LING: 38, SUB_LING: 39, VOCAL_DIR: 40, LYRICIST: 41, DELIVERABLES: 42,
 };
 var P_INPUT_LAST  = P_COL.MIX_PICK;      // columns 1..12 are the user's
 var P_OUTPUT_FIRST = P_COL.DUB_W;        // 13..21 belong to the engine
 var P_OUTPUT_LAST  = P_COL.PLOTTED;
-var P_LAST = P_COL.SERIES;
+var P_LAST = P_COL.DELIVERABLES;
 var P_HEADER_ROW = 2;                    // row 1 is the banner
 var P_FIRST_DATA_ROW = 3;
 var P_ROWS = 300;                        // validated/formatted depth
@@ -83,6 +86,8 @@ var P_HEADERS = [
   'Status', 'Completed',
   'Dub start', 'Dub end', 'Edit start', 'Edit end', 'Mix start', 'Mix end',
   'Series',
+  'Director', 'Production status', 'Category', 'Pre-production start', 'Pre-production end', 'Episodes',
+  'Dub linguist', 'Sub linguist', 'Vocal director', 'Lyricist', 'Deliverables',
 ];
 
 // ---- Bookings tab -----------------------------------------------------------

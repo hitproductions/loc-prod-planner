@@ -13,7 +13,8 @@ const READONLY = !!window.READONLY;
 const requestUrl = path =>
   new URL(String(path).replace(/^\/+/, ''), document.baseURI).toString();
 
-let BOOT = null, SCHED = null, VIEW = 'schedule', LAST_MS = null;
+// Planners land on the Overview Calendar, engineers on the schedule (2026-12-22).
+let BOOT = null, SCHED = null, VIEW = READONLY ? 'schedule' : 'calendar', LAST_MS = null;
 let MODE = 'engineer', RANGE = { from: null, to: null };
 
 function scheduleUrl() {
@@ -336,12 +337,12 @@ let SHOW_FINISHED = false;
 
 function renderSchedule() {
   const d = SCHED;
-  if (d.empty) return '<div class="loading">No bookings yet.</div>';
+  if (d.empty) return teamQueue() + '<div class="loading">No bookings yet.</div>';
   if (isPhone() && d.mode === 'engineer')
     return PV === 'grid' ? renderPhoneGrid() : PV === 'mine' && BOOT.me ? renderPhoneMine() : renderPhoneWeek();
-  if (d.clipped) return scheduleBar() +
+  if (d.clipped) return teamQueue() + scheduleBar() +
     '<div class="loading">No weeks in that range. Widen it or press All.</div>';
-  let h = scheduleBar();
+  let h = teamQueue() + scheduleBar();
   h += d.mode === 'project' ? renderProjectGrid() : renderEngineerGrid();
   return h;
 }
@@ -756,7 +757,7 @@ function wireProjects() {
   const sb = $('pSearch');
   if (sb) { sb.addEventListener('input', () => { SEARCH = sb.value; applySearch(); }); applySearch(); }
   const add = $('addBtn');
-  if (add) add.addEventListener('click', () => openForm(null));
+  if (add) add.addEventListener('click', () => projectForm(null));
   const td = $('toggleDone');
   if (td) td.addEventListener('click', () => { SHOW_DONE = !SHOW_DONE; paint(); });
   document.querySelectorAll('[data-sort]').forEach(b =>
@@ -944,6 +945,8 @@ let HP = 0; const HPAGE = 25;
 const KIND = {
   'save-project': 'Saved a project', 'reassign': 'Moved a week', 'undo': 'Undid a move',
   'set-status': 'Completed, cancelled or reopened', 'set-lock': 'Locked or unlocked', 'set-series': 'Series set',
+  'save-overview': 'Overview Calendar', 'assign': 'Assigned engineers', 'set-creative': 'Creative team',
+  'set-deliverable': 'Deliverable', 'set-timeoff': 'Leave and holidays',
   'replan-apply': 'Re-plan applied', 'rollback': 'Rolled back', 'clear-ghosts': 'Cleared ghosts',
 };
 const kindLabel = a => KIND[a] || a;
@@ -1716,7 +1719,8 @@ function closeCal() {
   CAL = null;
 }
 
-function openCal(box, anchor) {
+// `done` runs after a day is picked; without one, the project form redraws its weeks.
+function openCal(box, anchor, done) {
   closeCal();
   const t = parseDay(box.value);
   const seed = new Date(t != null && !Number.isNaN(t) ? t : Date.parse(BOOT.today_week + 'T00:00:00Z'));
@@ -1725,7 +1729,7 @@ function openCal(box, anchor) {
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Pick a date');
   anchor.appendChild(el);
-  CAL = { el, box, y: seed.getUTCFullYear(), m: seed.getUTCMonth(),
+  CAL = { el, box, done: done || drawDates, y: seed.getUTCFullYear(), m: seed.getUTCMonth(),
     outside: e => { if (!el.contains(e.target) && !e.target.closest('.cal')) closeCal(); },
     key: e => { if (e.key === 'Escape') { e.preventDefault(); closeCal(); box.focus(); } } };
   document.addEventListener('mousedown', CAL.outside, true);
@@ -1758,7 +1762,8 @@ function drawCal() {
   el.querySelectorAll('.calday').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
     box.value = dayLabel(Number(b.dataset.t));
-    closeCal(); box.focus(); drawDates();
+    const done = CAL.done;
+    closeCal(); box.focus(); done();
   }));
 }
 
@@ -2041,7 +2046,8 @@ async function submitForm(p, dryRun) {
   $('f_out').innerHTML = h;
 }
 
-const VIEWS = { schedule: renderSchedule, projects: renderProjects,
+const VIEWS = { calendar: renderCalendar, creative: renderCreative, weekly: renderWeekly,
+                schedule: renderSchedule, projects: renderProjects,
                 analysis: renderAnalysis, replan: renderReplan,
                 report: renderReport, history: renderHistory };
 let ANALYSIS = null, HISTORY = null, OPENED = null, REPORT = null, MONTH = null;
@@ -2079,8 +2085,12 @@ function placeSchedule() {
 function paint() {
   syncTop();
   closeCal();          // its listeners live on document; a repaint must not orphan them
+  paintNav();
   $('view').innerHTML = (VIEWS[VIEW] || renderSchedule)();
   topRight();
+  if (VIEW === 'calendar') { wireCalendar(); return; }
+  if (VIEW === 'creative') { wireCreative(); return; }
+  if (VIEW === 'weekly') { wireWeekly(); return; }
   if (VIEW === 'analysis') {
     if (!ANALYSIS) loadAnalysis();
     else wireAnalysis();
@@ -2104,6 +2114,7 @@ function paint() {
       else wirePhoneWeek();
       return;
     }
+    wireTeamQueue();
     wireScheduleBar();
     placeSchedule();
     wireColumnHover();
@@ -2249,13 +2260,7 @@ async function post(path, body) {
   return out;
 }
 
-document.querySelectorAll('.nav button').forEach(b => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x === b));
-    VIEW = b.dataset.view;
-    paint();               // no fetch — both views come from what we already hold
-  });
-});
+wireNav();                   // no fetch — every page comes from what we already hold
 
 (async () => {
   BOOT = await get('/api/bootstrap');

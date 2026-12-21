@@ -10,6 +10,8 @@
 // mistake there has always been recoverable.
 const { loadAppsScript } = require('../core/engine.js');
 const T = require('./public/titles.js');
+const D = require('./details.js');
+const api = require('./api.js');
 const A = loadAppsScript();
 
 const live = book => A.activeRows(book.bookings);
@@ -137,6 +139,7 @@ function undoWeekMove(book, payload) {
 }
 
 // ------------------------------------------------------------- add / edit a project
+const DAY_FIELDS = ['dub_from', 'dub_to', 'edit_from', 'edit_to', 'mix_from', 'mix_to'];
 
 function saveProject(book, payload) {
   const p = payload || {};
@@ -179,7 +182,10 @@ function saveProject(book, payload) {
     norm.errors.push('Enter a start and end date for each phase the project has.');
   }
   if (norm.errors.length) return { ok: false, errors: norm.errors };
-  const project = norm.project;
+  // What the other pages know about this project (category, creative team, deliverables)
+  // rides along untouched: this form does not show it, so it must not blank it.
+  const before = (book.projects || []).find(x => x.project_title === (original || norm.project.project_title));
+  const project = { ...norm.project, ...(before ? D.carry(before) : {}) };
 
   const titles = original && original !== project.project_title
     ? [original, project.project_title] : [project.project_title];
@@ -204,6 +210,11 @@ function saveProject(book, payload) {
     }
     out.continued = pass.moved;
   }
+
+  // The engine books whole weeks, but the row keeps the days as they were typed: Weekly Due
+  // Dates shows a recording that ends on a Friday on that Friday (2026-12-22). Everything
+  // that plans from the row snaps the dates again itself.
+  DAY_FIELDS.forEach(f => { if (project[f]) project[f] = String(p[f]).trim().slice(0, 10); });
 
   // What a rollback needs to put the Projects row back. Without it, undoing a RENAME
   // revived the old title's bookings and left the row under the new name — bookings
@@ -352,6 +363,261 @@ function setSeries(book, payload) {
     change: { supersede: [], append: [], fields: ['series'],
               project: { ...project, series }, original_title: title },
   };
+}
+
+// ---------------------------------------------------------------- the blueprint's pages
+// Overview Calendar, Technical Team, Creative Leads and Weekly Due Dates (the Localization
+// Prod Planner blueprint; Tara, 2026-12-22). A project is added ONCE, on the calendar, and
+// nothing is booked until someone assigns engineers on Technical Team.
+
+const PHASES = [['dub', 'Dub'], ['edit', 'Edit'], ['mix', 'Mix']];
+const covers = (b, ph) => b.phase === ph || (b.phase === 'Dub+Edit' && ph !== 'Mix');
+// The phases of a project that have dates (or weeks) and nobody on them.
+const phasesNeeding = (project, rows) => api.needsEngineers(project, rows);
+
+// The calendar calls the phases what the blueprint calls them.
+const calendarWords = e => e
+  .replace(/\bthe dub starts\b/g, 'recording starts').replace(/\bthe edit starts\b/g, 'editing starts')
+  .replace(/^Dub\b/, 'Recording').replace(/^Edit\b/, 'Editing').replace(/^Mix\b/, 'Mixing')
+  .replace(/^Deadline must be a valid date\.$/, 'Add the submission date.')
+  .replace(/by the deadline/, 'by the submission date')
+  .replace(/^Project title is required\.$/, 'Give the project a name.');
+
+// The same people on the new weeks (Tara, 2026-12-22: when dates change after engineers are
+// assigned, the people move with them). Week 1 of the phase stays with whoever had week 1, and
+// so on; if the phase got longer its last person carries on, if shorter the end drops off.
+function moveRows(old, phase, title, from, to) {
+  const at = {};
+  old.forEach(b => { for (let w = A.widx(b.start_date); w <= A.widx(b.end_date); w++) if (!at[w]) at[w] = b; });
+  const weeks = Object.keys(at).map(Number).sort((a, b) => a - b);
+  const first = weeks[0], last = weeks[weeks.length - 1], owner = [];
+  for (let w = first; w <= last; w++) owner.push(at[w] || owner[owner.length - 1]);
+  const out = [];
+  for (let w = A.widx(from); w <= A.widx(to); w++) {
+    const src = owner[Math.min(w - A.widx(from), owner.length - 1)], prev = out[out.length - 1];
+    if (prev && prev._src === src) { prev.end_date = A.weekEnd(w); continue; }
+    out.push({ _src: src, project: title, phase, engineer: src.engineer, start_date: A.weekStart(w), end_date: A.weekEnd(w),
+      source: src.source || 'plot',
+      // Whether the engine had to double someone up was true of the OLD weeks.
+      note: String(src.note || '').split(' / ').filter(n => n !== 'FORCED OVERLAP').join(' / ') });
+  }
+  return out.map(({ _src, ...b }) => b);
+}
+
+// Who a set of new rows takes over the project limit, and when.
+function overLimit(rows, title) {
+  const per = A.jobsByEngineerWeek(rows), out = {};
+  Object.keys(per).forEach(k => {
+    if (A.depthOf(per[k]) < 2 || !per[k].rows.some(b => b.project === title)) return;
+    const cut = k.lastIndexOf('|'), who = k.slice(0, cut), w = Number(k.slice(cut + 1));
+    if (!out[who] || w < out[who]) out[who] = w;
+  });
+  return Object.keys(out).map(e => ({ engineer: e, week: A.weekStart(out[e]) }));
+}
+
+function saveOverview(book, payload) {
+  const p = payload || {};
+  const original = String(p.original_title || '').trim();
+  const prior = original ? (book.projects || []).find(x => x.project_title === original) : null;
+  if (original && !prior) return { ok: false, errors: [`No project called "${original}". Refresh and try again.`] };
+  const wanted = T.clean(p.title);
+  const others = (book.projects || []).map(x => x.project_title).filter(t => !prior || t !== original);
+  const title = prior && T.key(wanted) === T.key(original) ? wanted : T.uniqueTitle(wanted, others);
+  const day = f => String(p[f] || '').trim().slice(0, 10);
+
+  const errors = [];
+  const preFrom = day('pre_from'), preTo = day('pre_to');
+  if (preFrom || preTo) {
+    if (!D.isoOk(preFrom) || !D.isoOk(preTo)) errors.push('Pre-production needs both a start and an end date, as real dates.');
+    else if (preTo < preFrom) errors.push('Pre-production starts after it ends.');
+    else if (D.isoOk(day('deadline')) && preTo > day('deadline')) errors.push('Pre-production must end by the submission date.');
+  }
+  if (wanted && !String(p.client || '').trim()) errors.push('Add the client.');
+  const category = D.CATEGORIES.find(c => c === p.category) || '';
+  // Required on a new project; one from before categories existed can be saved without.
+  if (!category && (p.category || !prior || prior.category)) errors.push('Choose the project category.');
+  const prodStatus = String(p.prod_status || '');
+  if (!D.STATUSES.includes(prodStatus)) errors.push('Choose a production status from the list.');
+
+  const base = prior || { mix_level_required: 'Advanced', music_songs: 'No', special_project: 'No', atmos_required: 'No', series: '',
+    recordist_override: 'Auto', recordist_override_2: 'Auto', editor_override: 'Auto', mixer_override: 'Auto', status: '', completed: '' };
+  const raw = { ...base, project_title: title, client: String(p.client || '').trim(), deadline: day('deadline'),
+    phases: '', dub_weeks: 0, edit_weeks: 0, mix_weeks: 0 };
+  DAY_FIELDS.forEach(f => { raw[f] = day(f); });
+  const norm = A.normalizeProject(raw, api.todayLocal());
+  // The engine judges whole weeks; a typed day the wrong way round is still a mistake.
+  PHASES.forEach(([k, label]) => {
+    if (D.isoOk(raw[k + '_from']) && D.isoOk(raw[k + '_to']) && raw[k + '_to'] < raw[k + '_from'] &&
+        !norm.errors.includes(`${label} starts after it ends.`)) norm.errors.push(`${label} starts after it ends.`);
+  });
+  const hasPre = !!(preFrom && preTo);
+  norm.errors.forEach(e => {
+    // A project can be pre-production only for now; the engine's own forms cannot.
+    if (/At least one phase must have weeks/.test(e)) { if (!hasPre && !errors.length) errors.push('Add dates for at least one phase.'); return; }
+    errors.push(calendarWords(e));
+  });
+  if (errors.length) return { ok: false, errors: [...new Set(errors)] };
+
+  const project = { ...norm.project, ...D.carry(prior), category, prod_status: prodStatus, pre_from: preFrom, pre_to: preTo };
+  DAY_FIELDS.forEach(f => { project[f] = raw[f]; });
+  delete project.phases;
+  const own = ['project_title', 'client', 'deadline', 'phases', 'dub_weeks', 'edit_weeks', 'mix_weeks', ...DAY_FIELDS,
+    'category', 'prod_status', 'pre_from', 'pre_to'];
+  if (!prior) {
+    return { ok: true, created: true, title, renamed: title !== wanted ? { from: wanted, to: title } : null, project,
+      needs: phasesNeeding(project, []),
+      // Nothing here deletes a row, so undoing an add cancels it.
+      revert: { title, fields: ['status'], values: { status: 'Cancelled' } },
+      change: { supersede: [], append: [], project,
+        fields: own.concat(['mix_level_required', 'music_songs', 'special_project', 'atmos_required', 'series', 'status',
+          'recordist_override', 'recordist_override_2', 'editor_override', 'mixer_override']) } };
+  }
+
+  // Judged against the dates the form showed, never against where the rows sit: a week moved
+  // by hand must not be put back because someone corrected the client's name.
+  // Only the phases whose WEEKS moved touch the schedule. A new submission date, client or
+  // category never does, and neither does a day changed inside the same week.
+  const rows = live(book), mine = rows.filter(b => b.project === original);
+  const shown = api.phaseDates(prior, mine);
+  const wk = v => v ? A.widx(v) : null;
+  const same = k => wk(shown[k].from) === wk(project[k + '_from']) && wk(shown[k].to) === wk(project[k + '_to']);
+  const combined = mine.some(b => b.phase === 'Dub+Edit');
+  const renamed = title !== original;
+  const supersede = [], append = [], moved = [];
+  PHASES.forEach(([k, ph]) => {
+    const old = mine.filter(b => covers(b, ph));
+    if (!old.length) return;
+    // An older combined row is both phases at once, so if either moves it is split into two.
+    const still = combined && ph !== 'Mix' ? same('dub') && same('edit') : same(k);
+    if (still && !renamed) return;
+    supersede.push(...old.map(b => b.row_number));
+    if (still) { append.push(...old.map(({ row_number, status, ...b }) => ({ ...b, project: title }))); return; }
+    if (project[k + '_from']) append.push(...moveRows(old, ph, title, project[k + '_from'], project[k + '_to']));
+    moved.push(...old.map(b => b.engineer));
+  });
+  // A combined row kept through a rename is listed once per phase above; write it once.
+  const seen = new Set(), once = append.filter(b => {
+    const id = JSON.stringify([b.phase, b.engineer, b.start_date, b.end_date]);
+    return seen.has(id) ? false : seen.add(id);
+  });
+  const changed = own.filter(f => f !== 'phases' && String(prior[f] == null ? '' : prior[f]) !== String(project[f] == null ? '' : project[f]));
+  if (!changed.length && !supersede.length) return { ok: false, errors: ['Nothing changed.'] };
+  const after = rows.filter(b => !supersede.includes(b.row_number)).concat(once);
+  const what = [['project_title', 'renamed'], ['deadline', 'submission date changed'],
+    [['pre_from', 'pre_to', ...DAY_FIELDS], 'phase dates changed']]
+    .filter(([f]) => [].concat(f).some(x => changed.includes(x))).map(x => x[1]);
+  return { ok: true, title, project, renamed: title !== wanted ? { from: wanted, to: title } : null,
+    changed: what.join(', ') || 'details changed',
+    moved: moved.length ? [...new Set(moved)] : null,
+    over: moved.length ? overLimit(after, title) : [],
+    needs: phasesNeeding(project, after),
+    revert: { title, project: { ...prior } },
+    change: { supersede: [...new Set(supersede)], append: once, project, original_title: original, fields: own } };
+}
+
+// Engineers for a project that is waiting for them. The picks and the flags that steer Auto
+// (music, special, Atmos, mix level) go through the ordinary save, so the engine, the project
+// limit and series continuity all apply exactly as they do on the project form. When only one
+// phase is waiting (mixing was dated later, say), the people already on the others stay put.
+function assignEngineers(book, payload) {
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  const project = (book.projects || []).find(x => x.project_title === title);
+  if (!project) return { ok: false, errors: [`No project called "${title}". Refresh and try again.`] };
+  const rows = live(book), mine = rows.filter(b => b.project === title);
+  const needs = phasesNeeding(project, rows);
+  if (!needs.length) return { ok: false, errors: [`${title} already has its engineers. Refresh to see them.`] };
+  const roster = book.engineers.map(e => e.name);
+  const pickOf = v => roster.includes(v) ? v : 'Auto';
+  const dates = api.phaseDates(project, rows);
+  const who = ph => (mine.find(b => covers(b, ph)) || {}).engineer;
+  const flag = (k, f) => p[k] === undefined ? yes(project[f]) : !!p[k];
+  const r = saveProject(book, {
+    title, original_title: title, client: project.client, deadline: project.deadline, series: project.series,
+    dub_from: dates.dub.from, dub_to: dates.dub.to, edit_from: dates.edit.from, edit_to: dates.edit.to,
+    mix_from: dates.mix.from, mix_to: dates.mix.to,
+    mix_level: p.mix_level || project.mix_level_required,
+    music: flag('music', 'music_songs'), special: flag('special', 'special_project'), atmos: flag('atmos', 'atmos_required'),
+    recordist: needs.includes('Dub') ? pickOf(p.recordist) : who('Dub') || 'Auto',
+    recordist2: needs.includes('Dub') ? pickOf(p.recordist2) : 'Auto',
+    editor: needs.includes('Edit') ? pickOf(p.editor) : who('Edit') || 'Auto',
+    mixer: needs.includes('Mix') ? pickOf(p.mixer) : who('Mix') || 'Auto',
+    dry_run: p.dry_run,
+  });
+  if (!r.ok) return r;
+  let mineAfter = r.rows;
+  if (mine.length) {
+    const fresh = b => needs.includes(b.phase);
+    mineAfter = r.rows.filter(fresh);
+    if (r.change) {
+      r.change = { supersede: [], append: r.change.append.filter(fresh), project: r.project, original_title: title,
+        fields: ['mix_level_required', 'music_songs', 'special_project', 'atmos_required']
+          .concat(needs.includes('Dub') ? ['recordist_override', 'recordist_override_2'] : [],
+            needs.includes('Edit') ? ['editor_override'] : [], needs.includes('Mix') ? ['mixer_override'] : []) };
+    }
+  }
+  return { ...r, rows: mineAfter, people: [...new Set(mineAfter.map(b => b.engineer))] };
+}
+
+// The creative team of a project (Creative Leads). People to look up, never scheduled.
+function setCreative(book, payload) {
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  const project = (book.projects || []).find(x => x.project_title === title);
+  if (!project) return { ok: false, errors: [`No project called "${title}". Refresh and try again.`] };
+  const c = D.cleanCreative(p);
+  if (c.errors.length) return { ok: false, errors: c.errors };
+  const was = D.carry(project), values = {};
+  D.CREATIVE.forEach(f => { values[f] = was[f]; });
+  if (JSON.stringify(values) === JSON.stringify(D.CREATIVE.reduce((o, f) => ({ ...o, [f]: c.value[f] }), {}))) {
+    return { ok: false, errors: ['Nothing changed.'] };
+  }
+  return { ok: true, title, creative: c.value, revert: { title, fields: D.CREATIVE, values },
+    change: { supersede: [], append: [], fields: D.CREATIVE, project: { ...project, ...c.value }, original_title: title } };
+}
+
+// One deliverable added, changed or removed (Weekly Due Dates). `was` is the entry as the page
+// showed it, so two people adding at once never overwrite each other's.
+function setDeliverable(book, payload) {
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  const project = (book.projects || []).find(x => x.project_title === title);
+  if (!project) return { ok: false, errors: [`No project called "${title}". Refresh and try again.`] };
+  const list = (project.deliverables || []).slice();
+  const id = x => D.serializeDeliverables([x]);
+  if (p.was) {
+    const i = list.findIndex(x => id(x) === id(p.was));
+    if (i < 0) return { ok: false, errors: ['Someone changed that deliverable. Refresh and try again.'] };
+    list.splice(i, 1);
+  }
+  let item = null;
+  if (p.item) {
+    const c = D.cleanDeliverable(p.item);
+    if (c.error) return { ok: false, errors: [c.error] };
+    item = c.item;
+    if (list.some(x => id(x) === id(item))) return { ok: false, errors: ['That deliverable is already there.'] };
+    list.push(item);
+  }
+  if (!p.was && !item) return { ok: false, errors: ['Name the deliverable.'] };
+  if (list.length > D.MAX_DELIVERABLES) return { ok: false, errors: [`At most ${D.MAX_DELIVERABLES} deliverables per project.`] };
+  list.sort(D.byDate);
+  const was = project.deliverables || [];
+  if (JSON.stringify(list) === JSON.stringify(was)) return { ok: false, errors: ['Nothing changed.'] };
+  return { ok: true, title, item,
+    what: item ? `${item.name} due ${item.date}${p.was ? ' (changed)' : ''}` : `${p.was.name} removed`,
+    revert: { title, fields: ['deliverables'], values: { deliverables: was } },
+    change: { supersede: [], append: [], fields: ['deliverables'], project: { ...project, deliverables: list }, original_title: title } };
+}
+
+// Leave and holidays for the Overview Calendar: the whole list, replaced. Shown only; the planner
+// never reads it when booking (Tara, 2026-12-15: nothing built here changes production).
+function setTimeOff(book, payload) {
+  const t = D.cleanTimeOff((payload || {}).timeoff);
+  if (t.errors.length) return { ok: false, errors: t.errors, error: t.errors.join(' ') };
+  const was = book.timeoff || [];
+  if (JSON.stringify(was) === JSON.stringify(t.list)) return { ok: false, error: 'Nothing changed.' };
+  return { ok: true, count: t.list.length, revert: { timeoff: was },
+    change: { supersede: [], append: [], timeoff: t.list } };
 }
 
 // Clear ghosts: supersede the bookings of projects that no longer have a row.
@@ -529,12 +795,18 @@ function replanPreview(book, todayISO) {
 //     finished work (found by review, 2026-10-17). So a closed project that still has
 //     rows stays in the list, frozen: its rows are kept exactly as they are and still
 //     occupy their engineers.
+// A project still waiting for engineers (2026-12-22) is not planned either: nothing is booked
+// until someone assigns it on Technical Team. With no rows it is left out; with some phases
+// assigned and others waiting, the assigned ones stay as they are.
 function forReplan(projects, liveRows) {
-  const held = new Set((liveRows || []).map(b => b.project));
-  return (projects || []).filter(p => !p.status || held.has(p.project_title))
-    .map(p => p.status ? { ...p, locked: true } : p);
+  // Without the bookings there is no telling what is waiting: only closed work is left out.
+  if (!liveRows) return (projects || []).filter(p => !p.status);
+  const held = new Set(liveRows.map(b => b.project));
+  return (projects || []).filter(p => held.has(p.project_title))
+    .map(p => p.status || api.needsEngineers(p, liveRows).length ? { ...p, locked: true } : p);
 }
 
-module.exports = { TERM_NAMES, reassignWeek, undoWeekMove, saveProject, setStatus, setLock, setSeries,
+module.exports = { TERM_NAMES, reassignWeek, undoWeekMove, saveProject, setStatus, setLock, setSeries, setTimeOff,
+                   saveOverview, assignEngineers, setCreative, setDeliverable,
                    clearOrphans, replanPreview,
                    shapeReplan, reassignWarnings, whyBetter, live, forReplan };

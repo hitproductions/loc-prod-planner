@@ -13,13 +13,16 @@ works out who does each phase and when, without double-booking anyone.
 
 ## Adding a project
 
-**Projects → + Add project.**
+**Overview Calendar → + Add project.**
 
-Fill in the title, the deadline, and **when each phase runs** (see below). Everything
-else has a sensible default — client is Netflix, mix level is Advanced, Music and
-Special are off.
+Fill in the name, client, category, submission date, and **when each phase runs** (see below).
+The project then waits on **Technical Team** for its engineers: pick them there, or leave Auto,
+and press **Assign**.
 
-Two buttons:
+**More options** beside Assign opens the full project form, for a second recordist, the series or
+the mix level.
+
+The full form has two buttons:
 
 - **Check availability** — shows you who would get it and flags any problem.
   Nothing is saved.
@@ -147,6 +150,31 @@ page — and if it would, the save asks first and lists exactly what you'd lose.
 **To narrow it down**, set **From** and **To** to a quarter — the grid shows only
 those weeks, and only the projects with work in them. **Clear** goes back to the
 whole picture.
+
+### The four pages (since Dec 2026)
+
+A project is added **once**, on the Overview Calendar, and is on every page from then on.
+
+- **Overview Calendar**: every project's pre-production, recording, editing, mixing and
+  submission date, in order of submission. **1 Year** shows the weeks (the arrows go earlier and
+  later, **Fit whole year** puts it all on one screen); **Monthly** lists what is due that month.
+  The director stands at the start of the timeline and the engineers on their phases. Planners
+  also keep leave and holidays here.
+- **Technical Team**: the planner as it was. A new project waits at the top under **Needs
+  engineers** and nothing is booked until someone picks names (or leaves Auto) and presses
+  **Assign**. A re-plan never books a project that is still waiting.
+- **Creative Leads**: director or project lead, number of episodes, dub and sub linguists (one, or
+  per episode), vocal director and lyricist. Only the director shows on the calendar.
+- **Weekly Due Dates**: when recording, editing and mixing end and the submission is due, filled in
+  from the calendar, plus any other deliverable typed in. None of the extras show on the calendar.
+
+When dates change after engineers are assigned, the **same people move to the new weeks**, and only
+for the phases that moved. If that takes someone over the project limit, the message says who and
+when. A new submission date, client or category moves nobody.
+
+The rest (creative team, deliverables, category, pre-production, leave) is never read when booking.
+Engineers see all four pages and can change nothing. In the sheet these live in new columns at the
+end of **Projects**, added by the first save, and on the **Time off** tab.
 
 ---
 

@@ -88,11 +88,34 @@ function sourceOn(sheet) {
   ok('and the series value is read back', (await src.read()).projects[0].series === 'Blue Box');
 
   console.log('\nA tab that already has room is left as it is');
-  const r = fakeSheet(40), src2 = sourceOn(r);
+  const r = fakeSheet(50), src2 = sourceOn(r);
   const b2 = await src2.read();
   await src2.write({ supersede: [], append: [], project: { ...b2.projects[0], series: 'X' }, original_title: 'Existing' });
   ok('no columns are appended', !r.calls.some(c => c.body && c.body.requests && c.body.requests.some(q => q.appendDimension)));
-  ok('its width is unchanged', r.tabs.Projects.cols === 40, String(r.tabs.Projects.cols));
+  ok('its width is unchanged', r.tabs.Projects.cols === 50, String(r.tabs.Projects.cols));
+
+  console.log('\nThe blueprint pages written to and read back from the sheet (2026-12-22)');
+  const actions = require('../webapp/actions.js');
+  const q = fakeSheet(30), src3 = sourceOn(q);
+  let bk = await src3.read();
+  const step = async x => { if (x.ok) { await src3.write(x.change); bk = await src3.read(); } return x; };
+  const find = t => bk.projects.find(x => x.project_title === t);
+  const was = JSON.stringify(q.tabs.Projects.grid[2].slice(0, 30));
+  const n = await step(actions.saveOverview(bk, { title: 'Calendar Probe', client: 'Client A', category: 'Anime \u00b7 Series', prod_status: 'VO Dub',
+    deadline: '2027-09-15', pre_from: '2027-08-02', pre_to: '2027-08-06', dub_from: '2027-08-09', dub_to: '2027-08-27' }));
+  const m = find('Calendar Probe') || {};
+  ok('a project added on the calendar is read back whole', n.ok && m.dub_to === '2027-08-27' && m.pre_to === '2027-08-06' && m.deadline === '2027-09-15' &&
+     m.category === 'Anime \u00b7 Series' && m.prod_status === 'VO Dub' && Number(m.dub_weeks) === 3 && m.client === 'Client A', JSON.stringify(n.errors || m));
+  ok('with no bookings', !bk.bookings.some(x => x.project === 'Calendar Probe'));
+  const c = await step(actions.setCreative(bk, { title: 'Calendar Probe', director: 'Director A', episodes: 8,
+    dub_linguist: [{ from: 1, to: 4, name: 'Writer A' }, { from: 5, to: 8, name: 'Writer B' }], sub_linguist: [{ name: 'Writer C' }] }));
+  const d = await step(actions.setDeliverable(bk, { title: 'Calendar Probe', item: { date: '2027-08-20', name: 'Trailer', note: 'Eps 1-4' } }));
+  const g = find('Calendar Probe') || {};
+  ok('so are the creative team and deliverables', c.ok && d.ok && g.director === 'Director A' && Number(g.episodes) === 8 &&
+     JSON.stringify(g.dub_linguist) === JSON.stringify(c.creative.dub_linguist) && g.sub_linguist[0].name === 'Writer C' &&
+     JSON.stringify(g.deliverables) === JSON.stringify([d.item]), JSON.stringify(g));
+  ok('and nothing written since blanked the calendar dates', g.dub_to === '2027-08-27' && g.category === 'Anime \u00b7 Series');
+  ok('the other project\u2019s row is untouched', JSON.stringify(q.tabs.Projects.grid[2].slice(0, 30)) === was);
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
