@@ -17,7 +17,7 @@ const STATUSES = ['', 'In-Production', 'In-Production Dub & Sub', 'VO Dub', 'Con
   'High Security', 'High Security D&S', 'High Security (Premium)', 'High Security (Premium) D&S'];
 // Suggested while typing, never enforced: what a client asks for varies per project.
 const DELIVERABLES = ['Trailer', 'Enhanced clip', 'ARS', 'Secondary audio', 'Lip sync', 'Dub card image', 'Credit',
-  'Sub delivery', 'Dub delivery', 'Pre-prod kick off', 'Bill', 'Collect'];
+  'Sub delivery', 'Dub delivery', 'Pre-prod kick off', 'Bill', 'Collect', 'Urgent'];
 const TIMEOFF_TYPES = ['Leave', 'Holiday'];
 const MAX_DELIVERABLES = 200, MAX_TIMEOFF = 300, MAX_LINGUISTS = 60, NOTE_MAX = 80, NAME_MAX = 120, MAX_EPISODE = 999;
 // The fields these pages own on a project. A Technical Team save carries them over untouched.
