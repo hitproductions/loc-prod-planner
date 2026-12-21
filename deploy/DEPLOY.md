@@ -9,7 +9,7 @@ names in the sample data under `validation/`.
 |---|---|
 | this repo | the app, its tests, and the Apps Script version it replaced |
 | `Dockerfile` (repo root) | image definition — no build step, no dependencies |
-| `deploy/docker-compose.planner.yml` | two services to add beside the n8n stack |
+| `deploy/docker-compose.planner.yml` | the service to add beside the n8n stack (`planner`; `planner-view` in it is unused) |
 | `planner-key.json` | **sent separately.** A credential. |
 
 Start here, then `webapp/README.md` if you want to know how the app is put together.
@@ -34,8 +34,7 @@ Measured on the real book (24 projects, 74 bookings), per instance:
 | **peak, during a re-plan** | **184 MB** |
 
 **Do not cap a container below 256 MB.** A re-plan runs a 1,000-restart search on a
-worker thread — one extra core for a few seconds, and that is where the memory goes. The
-read-only instance never re-plans, so it stays near 82 MB.
+worker thread — one extra core for a few seconds, and that is where the memory goes.
 
 A re-plan takes about **5 seconds** on the live book. It is a POST that holds the
 connection open for that long, so any proxy timeout must be above it (nginx's 60s default
@@ -43,22 +42,20 @@ is fine; so is Cloudflare's). Nothing else takes more than a few hundred ms.
 
 Node **20 or newer** (it uses built-in `fetch` and `worker_threads`). The image pins 22.
 
-## Two instances, on purpose
+## One instance
 
 | service | port | what it is |
 |---|---|---|
 | `planner` | 8127 | the app. Reads and writes the sheet. |
-| `planner-view` | 8128 | the same app with `PLANNER_READONLY=1`. Every write route answers **403**. |
 
-`planner-view` is what engineers get. Serve `/view.html` from it — the ordinary schedule
-page with nothing to press.
+**Run exactly one.** It holds the re-plan preview and the book's version number in memory, so a
+second copy would issue preview tokens the first does not recognise.
 
-**Run exactly one `planner`.** It holds the re-plan preview and the book's version number
-in memory, so a second copy would issue preview tokens the first does not recognise.
-`planner-view` never writes and is safe to run more than once.
+Engineers use the same link. The server recognises them from their sign-in and gives them the
+read-only view, refusing any change they send. See `ACCESS-AND-LIMITS-UPDATE.md`.
 
-Do **not** serve `/view.html` from the editing instance. That gives you a page that looks
-read-only in front of an API that is not.
+A second, read-only service (`planner-view`, 8128) is **no longer used** (Tara, 2026-12-22). The
+compose file still defines it; name `planner` on the command line to leave it out.
 
 ## Environment
 
@@ -102,35 +99,30 @@ image has not been built, so treat the first build as unverified.
 
 ## Reverse proxy
 
-Two hostnames, both already covered by the existing Cloudflare setup:
+One hostname, already covered by the existing Cloudflare setup:
 
 | hostname | to | who |
 |---|---|---|
-| `planner.hitpromanila.net` | `planner:8127` | production team |
-| `schedule.hitpromanila.net` | `planner-view:8128` | engineers |
+| `planner.hitpromanila.net` | `planner:8127` | everyone, planners and engineers |
 
 The app serves its own static files and expects to be at the root of its hostname. It
 sets no cookies and keeps no session, so no sticky sessions or affinity are needed.
 
-## Access control — this is the part the app does not do itself
+## Access control
 
-**The app has no login.** It authenticates nobody. Whatever reaches it is trusted, which
-is why it must sit behind Cloudflare Access (or equivalent) on both hostnames.
+The local copy signs people in through **Lokal**, and the planner uses that email to decide what
+each person sees: the full planner, the read-only view, or "No access to the planner". Tara keeps
+the lists on the sheet's Access and Engineers tabs. Settings and checks are in
+`ACCESS-AND-LIMITS-UPDATE.md`.
 
-Once Access is in front, it passes the signed-in email in
-`Cf-Access-Authenticated-User-Email`. The app does not read that header **yet** — with it
-in place, `schedule.hitpromanila.net` can be narrowed so each engineer sees only their own
-row instead of the whole board. That needs an `email` column on the Engineers tab and a
-small change in the app; ask Tara.
-
-Until Access is configured, keep both hostnames off the public internet.
+**Without a sign-in configured, the app authenticates nobody and everyone can edit.** Never put it
+on the internet that way.
 
 ## Checking it works
 
 ```bash
 curl -s localhost:8127/api/health          # {"ok":true,"store":{...}}
 curl -s localhost:8127/api/bootstrap | head -c 200
-curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8128/api/reassign   # must be 403
 ```
 
 `/api/health` reports the store's state — it is only `ok` once the spreadsheet has been

@@ -8,9 +8,8 @@ Local runs and a LAN box are unchanged: with no `PLANNER_GOOGLE_CLIENT_ID` set, 
 
 1. **APIs & Services → OAuth consent screen**: user type **Internal** (only Hit Productions accounts can ever sign in). App name "Loc Prod Planner".
 2. **Credentials → Create credentials → OAuth client ID → Web application.**
-3. **Authorized redirect URIs**, one per copy, exactly:
+3. **Authorized redirect URI**, exactly:
    - `https://planner-63803252709.asia-southeast1.run.app/auth/google/callback`
-   - `https://planner-view-63803252709.asia-southeast1.run.app/auth/google/callback`
 4. Keep the **Client ID** and **Client secret**. The secret is a password: do not paste it into chat, email or the repository.
 
 ## Deploy
@@ -30,8 +29,7 @@ If a deploy says your gcloud login has expired, run `gcloud auth login` and depl
 secret is read from Secret Manager:
 
 ```bash
-deploy/cloudrun.sh --public            # editing copy
-deploy/cloudrun.sh --public --view     # read-only copy
+deploy/cloudrun.sh --public
 ```
 
 Optional settings, exported in the same terminal before deploying:
@@ -62,7 +60,7 @@ A signed-in person whose address is in that column gets the read-only engineer v
 
 **An engineer with no address in the column can edit.** Fill it in for everyone, Daryl included, before sharing the link.
 
-The separate read-only service keeps working, so nothing breaks while people switch. It can be retired later.
+The separate read-only site (`planner-view`) is **no longer used** (Tara, 2026-12-22). Do not deploy it or share its link.
 
 ## Locking it to a few people: the Access tab
 

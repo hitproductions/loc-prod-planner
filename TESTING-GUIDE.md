@@ -144,9 +144,9 @@ Top right. The planner holds the schedule in memory for speed; Refresh re-reads 
 
 ## The engineer view
 
-**https://planner-view-63803252709.asia-southeast1.run.app**
-
-The same schedule, read-only — nothing to press, nothing to break. Same password.
+Engineers use the **same link** as everyone else and sign in with their Hit account. The planner
+recognizes them and opens read-only: nothing to press, nothing to break. The separate read-only
+link is no longer used.
 
 ---
 
