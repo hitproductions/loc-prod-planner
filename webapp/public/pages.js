@@ -18,11 +18,7 @@ const bpArrow = d => `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidde
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-// Calendar A is the blueprint's; Calendar B is laid out like the Loc Prod Tracker sheet. Each
-// person's choice is remembered on their own browser (Tara, 2026-12-22).
-const calChoice = v => { try { if (v) localStorage.setItem('planner.calendar', v); return localStorage.getItem('planner.calendar') === 'B' ? 'B' : 'A'; } catch (e) { return v || 'A'; } };
-
-const BP = { cal: calChoice(), view: 'year', fit: false, from: null, month: null, hot: null, scroll: null,
+const BP = { view: 'year', fit: false, from: null, month: null, hot: null, scroll: null,
   past: false, open: null, draft: null, errs: [], wd: 'week', week: null, allQueue: false };
 
 // ---- what a project looks like to these pages
@@ -90,23 +86,20 @@ const bpFrom = () => BP.from == null ? bpMon(bpT(bpToday())) - 4 * 7 * BP_DAY : 
 
 function renderCalendar() {
   const seg = (v, t) => `<button class="btn small${BP.view === v ? ' on' : ''}" data-cal="${v}" aria-pressed="${BP.view === v}">${t}</button>`;
-  const B = BP.cal === 'B', pick = v => `<button class="btn small${BP.cal === v ? ' on' : ''}" data-choose="${v}" aria-pressed="${BP.cal === v}">Calendar ${v}</button>`;
-  let h = `<div class="bp-bar"><div class="bp-seg">${pick('A')}${pick('B')}</div><span class="bp-gap"></span>`;
-  if (!B) h += `<div class="bp-seg">${seg('year', '1 Year')}${seg('month', 'Monthly')}</div>`;
-  if (B || BP.view === 'year') {
+  let h = `<div class="bp-bar"><div class="bp-seg">${seg('year', '1 Year')}${seg('month', 'Monthly')}</div>`;
+  if (BP.view === 'year') {
     h += `<button class="btn small" data-shift="-13" aria-label="Earlier weeks">${bpArrow(-1)}</button>` +
       '<button class="btn small" data-shift="0">This week</button>' +
       `<button class="btn small" data-shift="13" aria-label="Later weeks">${bpArrow(1)}</button>` +
-      (B ? '' : `<button class="btn small${BP.fit ? ' on' : ''}" data-fit aria-pressed="${BP.fit}">Fit whole year</button>`);
+      `<button class="btn small${BP.fit ? ' on' : ''}" data-fit aria-pressed="${BP.fit}">Fit whole year</button>`;
   } else {
     const [y, m] = bpMonth();
     h += `<button class="btn small" data-month="-1" aria-label="Previous month">${bpArrow(-1)}</button><b class="bp-when">${MONTH_FULL[m]} ${y}</b>` +
       `<button class="btn small" data-month="1" aria-label="Next month">${bpArrow(1)}</button>`;
   }
-  h += `<div class="bp-key${B ? ' all' : ''}">` + BP_PH.map(([k, t]) => `<span><i class="bp-${k}"></i>${t}</span>`).join('') + '<span><i class="bp-duek"></i>Submission</span>' +
-    (B ? [['del', 'Delivery'], ['ko', 'Kick off'], ['bill', 'Bill'], ['col', 'Collect'], ['urg', 'Urgent']].map(([k, t]) => `<span><i class="due-${k}"></i>${t}</span>`).join('') : '') + '</div><div class="spacer"></div>';
+  h += '<div class="bp-key">' + BP_PH.map(([k, t]) => `<span><i class="bp-${k}"></i>${t}</span>`).join('') + '<span><i class="bp-duek"></i>Submission</span></div><div class="spacer"></div>';
   if (!READONLY) h += '<button class="btn small" id="calOff">Leave &amp; holidays</button><button class="btn small primary" id="calAdd">+ Add project</button>';
-  return h + '</div>' + (B ? calendarSheet() : BP.view === 'year' ? calendarYear() : calendarMonth());
+  return h + '</div>' + (BP.view === 'year' ? calendarYear() : calendarMonth());
 }
 
 // Bars sit in whole weeks, as the tracker's cells do. Two phases sharing a week stack.
@@ -197,76 +190,6 @@ function calendarYear() {
     (rows || '<div class="bp-none">No projects in these weeks</div>') + '</div></div>';
 }
 
-// ---- Calendar B: the Loc Prod Tracker's OVERVIEW tab. One column per week; each project is two
-// rows, who works on it and what is due. Batches of one series sit together.
-const dueClass = name => /urgent/i.test(name) ? 'urg' : /kick ?off/i.test(name) ? 'ko' : /^bill/i.test(name) ? 'bill' : /^collect/i.test(name) ? 'col' : /deliver/i.test(name) ? 'del' : 'oth';
-
-function calendarSheet() {
-  const w0 = bpFrom(), nowW = bpMon(bpT(bpToday())), W = 7 * BP_DAY;
-  const weeks = Array.from({ length: BP_WEEKS }, (_, i) => w0 + i * W);
-  const cls = weeks.map(w => w === nowW ? 'now' : w < nowW ? 'past' : '');
-  const span = (from, to) => { const out = []; for (let w = bpMon(bpT(from)); w <= bpT(to); w += W) { const c = (w - w0) / W; if (c >= 0 && c < BP_WEEKS) out.push(c); } return out; };
-  let mon = '';
-  for (let i = 0; i < BP_WEEKS;) {
-    const d = new Date(weeks[i]); let j = i;
-    while (j < BP_WEEKS && new Date(weeks[j]).getUTCMonth() === d.getUTCMonth()) j++;
-    mon += `<th colspan="${j - i}">${MONTHS[d.getUTCMonth()]}${j - i > 1 ? ' ' + d.getUTCFullYear() : ''}</th>`; i = j;
-  }
-  const days = weeks.map((w, c) => `<th class="${cls[c]}">${new Date(w).getUTCDate()}\u2013${new Date(w + 6 * BP_DAY).getUTCDate()}</th>`).join('');
-
-  const band = (label, list, k) => {
-    const at = {};
-    list.forEach(t => span(t.from, t.to).forEach(c => (at[c] = at[c] || []).push(t)));
-    if (!Object.keys(at).length) return '';
-    return `<tr class="bp-off-row"><td class="c">${label}</td><td class="p"><span class="ph">${label}</span></td>` + weeks.map((w, c) => {
-      const text = (at[c] || []).map(t => k === 'hol' ? t.note || bpRange(t.from, t.to) : `${t.who} ${bpRange(t.from, t.to)}`);
-      return `<td class="${cls[c]}${text.length ? ' ' + k : ''}">${text.map(esc).join('<br>')}</td>`;
-    }).join('') + '</tr>';
-  };
-  const off = BOOT.timeoff || [];
-
-  const rows = BOOT.projects.filter(p => p.status !== 'Cancelled').map(p => {
-    const work = {}, due = {}, put = (c, k, who, open) => {
-      const x = (work[c] = work[c] || {})[k] = (work[c] || {})[k] || { who: new Set(), open };
-      if (who) x.who.add(who);
-    };
-    if (p.pre_from && p.pre_to) span(p.pre_from, p.pre_to).forEach(c => put(c, 'pre'));
-    p.rows.forEach(r => span(r.start, r.end).forEach(c => r.phase.split('+').forEach(ph => put(c, ph.toLowerCase(), r.engineer))));
-    BP_PH.slice(1).forEach(([k, , ph]) => { const d = bpDates(p, k); if (p.needs.includes(ph) && d.from && d.to) span(d.from, d.to).forEach(c => put(c, k, '', true)); });
-    if (p.deadline) span(p.deadline, p.deadline).forEach(c => (due[c] = due[c] || []).push({ k: 'sub', name: 'Submission', date: p.deadline }));
-    p.deliverables.forEach((x, i) => span(x.date, x.date).forEach(c => (due[c] = due[c] || []).push({ ...x, i, k: dueClass(x.name) })));
-    return { p, work, due, first: Math.min(...Object.keys(work).concat(Object.keys(due)).map(Number), 9999) };
-  }).filter(r => r.first !== 9999);
-  const group = r => r.p.series || r.p.title, start = {};
-  rows.forEach(r => { start[group(r)] = Math.min(start[group(r)] === undefined ? 9999 : start[group(r)], r.first); });
-  rows.sort((a, b) => start[group(a)] - start[group(b)] || group(a).localeCompare(group(b)) || a.first - b.first || byDue(a.p, b.p));
-
-  let body = band('Leave', off.filter(t => t.type !== 'Holiday'), 'lv') + band('Holidays', off.filter(t => t.type === 'Holiday'), 'hol'), last = null;
-  rows.forEach(({ p, work, due }, i) => {
-    body += `<tr class="gap${last === group(rows[i]) ? ' same' : ''}"><td colspan="${BP_WEEKS + 2}"></td></tr>`;
-    last = group(rows[i]);
-    // The tracker writes the director beside the recordist; with no recording, beside the first phase.
-    const lead = (bpPhases(p).find(x => x.k === 'dub') || bpPhases(p)[0] || {}).k;
-    const cells = weeks.map((w, c) => `<td class="${cls[c]}">` + BP_PH.filter(([k]) => work[c] && work[c][k]).map(([k, label]) => {
-      const x = work[c][k], who = x.who.size ? [...x.who].join(' & ') : x.open ? (READONLY ? 'Unassigned' : 'Assign') : 'Pre-prod';
-      const dir = k === lead ? p.director : '', tag = x.open && !READONLY ? 'button' : 'div';
-      return `<${tag}${tag === 'button' ? ` type="button" data-assign="${esc(p.title)}"` : ''} class="bk bp-${k}${x.open ? ' un' : ''}" title="${esc(label + ': ' + (dir ? dir + ' / ' : '') + who)}">${dir ? `<b>${esc(dir)}</b>` : ''}<span>${esc(who)}</span></${tag}>`;
-    }).join('') + '</td>').join('');
-    // Flagged beside the name until the urgent date has passed.
-    const urgent = p.deliverables.some(x => dueClass(x.name) === 'urg' && x.date >= bpToday());
-    const name = `<b>${esc(p.title)}</b>${urgent ? '<span class="urg-t">Urgent</span>' : ''}`;
-    body += `<tr class="work" data-row="${esc(p.title)}"><td class="c">${esc(p.client)}</td><td class="p">` +
-      (READONLY ? name : `<button type="button" class="nm" data-edit="${esc(p.title)}">${name}</button>`) + (p.prod_status ? `<small>${esc(p.prod_status)}</small>` : '') + `</td>${cells}</tr>`;
-    if (Object.keys(due).length) body += '<tr class="ms"><td class="c"></td><td class="p">Due dates</td>' + weeks.map((w, c) => `<td class="${cls[c]}">` + (due[c] || []).sort((a, b) => a.date.localeCompare(b.date)).map(x => {
-      const sub = [x.note, bpDm(x.date)].filter(Boolean).join(' \u00b7 '), tag = x.i !== undefined && !READONLY ? 'button' : 'div';
-      return `<${tag}${tag === 'button' ? ` type="button" data-dv="${esc(p.title)}" data-i="${x.i}"` : ''} class="due ${x.k}" title="${esc(x.name + ', ' + sub)}"><b>${esc(x.name)}</b><small>${x.note ? esc(x.note) + ' \u00b7 ' : ''}<span class="nw">${bpDm(x.date)}</span></small></${tag}>`;
-    }).join('') + '</td>').join('') + '</tr>';
-  });
-  if (!rows.length) body += `<tr><td class="p none" colspan="${BP_WEEKS + 2}">No projects in these weeks</td></tr>`;
-  return '<div class="bp-sh" tabindex="0" role="region" aria-label="Project timelines by week, tracker layout"><table><thead>' +
-    `<tr class="mon"><th class="c"></th><th class="p"></th>${mon}</tr><tr class="days"><th class="c">Client</th><th class="p">Project</th>${days}</tr></thead><tbody>${body}</tbody></table></div>`;
-}
-
 // Keeps the longest wording that fits its bar, and none when none does. Hovering always has it.
 function fitWords() {
   document.querySelectorAll('.bp-yr [data-w]').forEach(el => {
@@ -307,8 +230,6 @@ function calendarMonth() {
 
 function wireCalendar() {
   const on = (sel, fn) => document.querySelectorAll('#view ' + sel).forEach(b => b.addEventListener('click', () => fn(b)));
-  on('[data-choose]', b => { BP.cal = calChoice(b.dataset.choose); BP.scroll = null; paint(); });
-  on('[data-dv]', b => deliverableForm(b.dataset.dv, bpFind(b.dataset.dv).deliverables[+b.dataset.i]));
   on('[data-cal]', b => { BP.view = b.dataset.cal; paint(); });
   on('[data-fit]', () => { BP.fit = !BP.fit; paint(); });
   on('[data-shift]', b => {
@@ -320,7 +241,7 @@ function wireCalendar() {
   on('[data-assign]', b => { BP.hot = b.dataset.assign; BP.allQueue = true; goTo('schedule'); });
   if ($('calAdd')) $('calAdd').addEventListener('click', () => projectForm(null));
   if ($('calOff')) $('calOff').addEventListener('click', timeOffForm);
-  const y = document.querySelector('.bp-yr, .bp-sh');
+  const y = document.querySelector('.bp-yr');
   if (y) {
     fitWords();
     if (BP.scroll) { y.scrollLeft = BP.scroll[0]; y.scrollTop = BP.scroll[1]; }
@@ -335,11 +256,9 @@ function bpFlash() {
   BP.hot = null;
   if (!el) return;
   el.classList.add('bp-flash'); el.scrollIntoView({ block: 'nearest' });
-  const y = document.querySelector('.bp-yr:not(.fit), .bp-sh'), bar = el.querySelector('.bp-bk, .bp-due, .bk');
+  const y = document.querySelector('.bp-yr:not(.fit)'), bar = el.querySelector('.bp-bk, .bp-due');
   if (y && bar) {
-    const sheet = y.matches('.bp-sh');
-    const pin = sheet ? 0 : el.querySelector('.pin').offsetWidth;
-    const x = sheet ? bar.closest('td').offsetLeft - el.querySelector('.p').offsetWidth - el.querySelector('.c').offsetWidth : bar.offsetLeft;
+    const pin = el.querySelector('.pin').offsetWidth, x = bar.offsetLeft;
     if (x < y.scrollLeft || x > y.scrollLeft + y.clientWidth - pin - 150) y.scrollLeft = Math.max(0, x - 120);
   }
 }
