@@ -25,7 +25,9 @@ work with the Lokal sign-in.
    Keep the `git rev-parse HEAD` output for a rollback. If the server has local commits, merge
    `origin/main` and resolve as usual.
 
-2. **Rebuild and restart** both services (editing and read-only), the same way you deploy now.
+2. **Rebuild and restart** the `planner` service, the same way you deploy now. (The separate
+   read-only service, `planner-view`, was removed on 22 Dec 2026: stop it once with
+   `docker rm -f planner-view`.)
    App files changed, so rebuild the image rather than only restarting the old one.
 
 3. **Update every running copy together.** The Cloud Run editing copy is already on this
@@ -48,7 +50,7 @@ Tara), and the planner uses it to decide what each person sees:
 - **Read-only people** get the read-only view on the main local link, and the server refuses any
   change they send. That is every **engineer** (the Engineers tab's `email` column) and anyone
   the Access tab lists with `view` in its `role` column (for people who are not engineers).
-  They no longer need the separate read-only link.
+  The separate read-only link is no longer used.
 - **Anyone else** who signs in through Lokal sees *"No access to the planner"*.
 
 Tara manages both lists in the sheet; changes apply within a few minutes, no restart. If the

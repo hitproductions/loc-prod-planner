@@ -9,22 +9,20 @@ images and for the assistant's own.
 - Repo `main` is at `412b040` (plus this file, uncommitted). Everything below is committed and pushed.
 - Live on Cloud Run (project `loc-prod-planner`, region `asia-southeast1`):
   - editing site `planner` → revision `planner-00021-t7q`
-  - read-only engineer site `planner-view` → revision `planner-view-00014-vjb`
+  - (the read-only engineer site `planner-view` has since been dropped; see Deploying)
 - All test suites pass: wrapper 285, webapp 389, engine_drift 30, io_roundtrips 36, sheets_grid 7.
 
-## Deploying: do it this way or Tara gets locked out
+## Deploying (updated 22 Dec 2026)
 
-Both services run **public behind the app's shared-password gate**. Always deploy with:
+One site, `planner`, public behind Google sign-in. Nothing to type:
 
 ```bash
-PLANNER_PASSWORD=<same password as now> ./deploy/cloudrun.sh --public          # editing site
-PLANNER_PASSWORD=<same password as now> ./deploy/cloudrun.sh --public --view   # engineer site
+./deploy/cloudrun.sh --public
 ```
 
 A plain `./deploy/cloudrun.sh` makes the site private (IAM) and locks Tara out; that happened
-once on 27 Oct. Ask Tara for the password, or read it from the current revision's env with
-`gcloud run revisions describe planner-00021-t7q ... --format=json`. Never commit it.
-After deploying, the site should answer HTTP 401 ("Not signed in") when signed out.
+once on 27 Oct. The separate engineer site (`planner-view`) is **no longer used**: who can edit is
+decided by permissions on the sheet (`deploy/GOOGLE-LOGIN.md`).
 
 ## The open request (not started)
 

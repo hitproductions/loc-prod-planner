@@ -43,7 +43,7 @@ cd /srv/planner
 **2. Put the key beside the compose file** — `deploy/planner-key.json`, mode 600. It is
 already in `.gitignore`, so it cannot be committed by accident.
 
-**3. Bring up two containers**
+**3. Bring up the container**
 
 ```bash
 PLANNER_SHEET_ID=1_9A1gzFlr8xOkmmzRdH75JBS5KmkqEoS0lLO3GWOGiQ \
@@ -51,27 +51,21 @@ PLANNER_SHEET_ID=1_9A1gzFlr8xOkmmzRdH75JBS5KmkqEoS0lLO3GWOGiQ \
 ```
 
 - `planner` on **8127** — the app. Reads and writes the sheet.
-- `planner-view` on **8128** — the same app with writes disabled. Every write route
-  answers 403.
 
-Two things that matter, both explained in `deploy/DEPLOY.md`:
+One thing that matters, explained in `deploy/DEPLOY.md`: **run exactly one `planner`.** It holds
+re-plan state in memory; a second copy would hand out tokens the first does not recognise.
 
-- **Run exactly one `planner`.** It holds re-plan state in memory; a second copy would
-  hand out tokens the first does not recognise.
-- **Never serve `/view.html` from 8127.** That gives a page that looks read-only in front
-  of an API that is not.
+There is no separate read-only site any more (Tara, 2026-12-22). Engineers use the same link and
+get the read-only view from their sign-in.
 
-**4. Two hostnames through Cloudflare**
+**4. One hostname through Cloudflare**
 
 | hostname | to | for |
 |---|---|---|
-| `planner.hitpromanila.net` | `planner:8127` | the production team |
-| `schedule.hitpromanila.net` | `planner-view:8128` | engineers |
+| `planner.hitpromanila.net` | `planner:8127` | everyone, planners and engineers |
 
-**The app has no login. It authenticates nobody.** Whatever reaches it is trusted, so both
-hostnames need Cloudflare Access in front before they are reachable. If Access can pass
-`Cf-Access-Authenticated-User-Email`, please turn that on — it is what will later let each
-engineer see only their own row instead of the whole board.
+**Turn on the Lokal sign-in before it is reachable.** With no sign-in configured the app
+authenticates nobody and everyone can edit. Settings are in `deploy/ACCESS-AND-LIMITS-UPDATE.md`.
 
 **5. One cron line, so Tara can deploy herself**
 
@@ -90,7 +84,6 @@ untouched.
 
 ```bash
 curl -s localhost:8127/api/health                                        # {"ok":true,...}
-curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8128/api/reassign   # 403
 ```
 
 `/api/health` only answers `ok` once the instance has actually read the spreadsheet, so it
@@ -128,7 +121,7 @@ append-only change log on the sheet's `History` tab. The server holds no state.
 
 ## When you're done, tell Tara
 
-1. the two URLs
+1. the URL
 2. whether Cloudflare Access is on, and whether it passes the user-email header
 3. whether the cron is in place
 
