@@ -123,8 +123,9 @@ const cookieOut = (req, name, value, age) =>
 const G_MARK = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 // The only page the public ever sees. The artwork is by Hit's own artist (Tara, 2026-10-29),
-// framed as a camera viewfinder: they are being recorded. The picture is still; only the
-// video noise moves (grain, a rolling band, a faint flicker), and it stops for reduced motion.
+// framed as a camera viewfinder: they are being recorded. The picture comes into focus once,
+// then is still; only the video noise moves (grain, a rolling band, a faint flicker). All of it
+// stops for reduced motion.
 const PAGE = (msg, c, retry) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Loc Prod Planner</title>
@@ -205,9 +206,25 @@ const PAGE = (msg, c, retry) => `<!doctype html><html lang="en"><meta charset="u
    h1{font-size:28px}
    footer{padding-top:32px}
  }
- @media (prefers-reduced-motion:reduce){ .art::before,.grain,.roll{animation:none} .roll{display:none} }
+ /* Arriving: the title rises in word by word while the camera finds focus. Once, under a
+    second, and not when there is a message to read. The button works from the start. */
+ .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.06em;margin-bottom:-.06em}
+ .w>span{display:inline-block}
+ .in .w>span{animation:rise .52s cubic-bezier(.16,1,.3,1) .08s both}
+ .in .w:nth-child(2)>span{animation-delay:.15s} .in .w:nth-child(3)>span{animation-delay:.22s}
+ .in main p{animation:show .4s ease-out .32s both}
+ .in main a.btn{animation:show .4s ease-out .42s both}
+ .in main small{animation:show .4s ease-out .5s both}
+ .in .art img{animation:rack .9s cubic-bezier(.3,0,.2,1) both}
+ .in .focus{animation:lock .7s cubic-bezier(.16,1,.3,1) .12s both}
+ @keyframes rise{from{transform:translateY(110%)}to{transform:none}}
+ @keyframes show{from{opacity:0}to{opacity:1}}
+ @keyframes rack{from{filter:blur(16px);transform:scale(1.05)}to{filter:blur(0);transform:none}}
+ @keyframes lock{from{transform:translate(-50%,-50%) scale(1.5);opacity:.35}to{transform:translate(-50%,-50%);opacity:1}}
+ @media (prefers-reduced-motion:reduce){ .art::before,.grain,.roll{animation:none} .roll{display:none}
+   .in .w>span,.in main p,.in main a.btn,.in main small,.in .art img,.in .focus{animation:none} }
 </style>
-<body>
+<body${msg ? '' : ' class="in"'}>
 <div class="art" aria-hidden="true">
   <img src="/login/trio.webp" alt="" width="900" height="649">
   <div class="grain"></div><div class="roll"></div>
@@ -226,7 +243,7 @@ const PAGE = (msg, c, retry) => `<!doctype html><html lang="en"><meta charset="u
 </div>
 <main>
   <img class="logo" src="/login/hit-logo.svg" alt="Hit Productions" width="232" height="31">
-  <h1>Loc Prod Planner</h1>
+  <h1 aria-label="Loc Prod Planner"><span class="w"><span>Loc</span></span> <span class="w"><span>Prod</span></span> <span class="w"><span>Planner</span></span></h1>
   <p>Sign in to see who’s booked, and what’s next.</p>
   ${msg ? `<div class="err" role="alert">${msg}</div>` : ''}
   <a class="btn" href="/auth/google"><span class="g">${G_MARK}</span>${retry ? 'Try another account' : 'Sign in with Google'}</a>
