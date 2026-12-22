@@ -160,10 +160,6 @@ A project is added **once**, on the Overview Calendar, and is on every page from
   later, **Fit whole year** puts it all on one screen); **Monthly** lists what is due that month.
   The director stands at the start of the timeline and the engineers on their phases. Planners
   also keep leave and holidays here.
-  **Calendar A / Calendar B** switches the layout; both show the same projects, and each person's
-  choice is remembered on their browser. **B** is laid out like the Loc Prod Tracker sheet: a column
-  per week, the director beside the recordist, batches of one series together, and a second row
-  per project with its submission and the deliverables from Weekly Due Dates.
 - **Technical Team**: the planner as it was. A new project waits at the top under **Needs
   engineers** and nothing is booked until someone picks names (or leaves Auto) and presses
   **Assign**. A re-plan never books a project that is still waiting.
