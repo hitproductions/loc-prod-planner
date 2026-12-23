@@ -97,9 +97,11 @@ function numLabel(w) {
   const d = new Date(w.start + 'T00:00:00Z');
   const e = new Date(d); e.setUTCDate(e.getUTCDate() + 6);
   const p = n => String(n).padStart(2, '0');
-  return `${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())} - ${p(e.getUTCMonth()+1)}/${p(e.getUTCDate())}`;
+  return bpRange(w.start, e.toISOString().slice(0, 10));
 }
 
+// The phases, called what the calendar calls them (2026-12-23). The data keeps Dub, Edit and Mix.
+const PH_WORD = { Dub: 'Recording', Edit: 'Editing', Mix: 'Mixing', dub: 'Recording', edit: 'Editing', mix: 'Mixing' };
 const PHASE_BG = { Dub:'var(--dub)', Edit:'var(--edit)', Mix:'var(--mix)' };
 const PHASE_PALE = { Dub:'var(--dub-pale)', Edit:'var(--edit-pale)', Mix:'var(--mix-pale)' };
 
@@ -128,7 +130,7 @@ function cellBands(c, label, dragAttrs, rich, deep) {
     // the week falls in it ("Dub \u00b7 wk 2/3") are what you otherwise have to hover to learn.
     const meta = rich && it.of ? (it.of > 1 ? `wk ${it.at}/${it.of}` : '1 wk') : '';
     // The phase word is not printed (Tara, 2026-10-28): the rail colour says it. Hover still does.
-    const metaFull = meta ? `${it.ph} \u00b7 ${meta}` : '';
+    const metaFull = meta ? `${PH_WORD[it.ph] || it.ph} \u00b7 ${meta}` : '';
     // One row per booking, the phase as a rail down its left edge (Tara, 2026-10-27). An
     // overlapped week says so in words on its first row, so the depth never rests on the
     // frame colour alone.
@@ -181,12 +183,12 @@ function scheduleBar() {
 function scheduleKey() {
   const sw = (css, t, tip) => `<span class="k"${tip ? ` title="${esc(tip)}"` : ''}><i class="sw" style="${css}"></i>${t}</span>`;
   return '<div class="legend key">' +
-    sw('background:var(--dub)', 'Dub') + sw('background:var(--edit);border-color:var(--edit-edge)', 'Edit') +
-    sw('background:var(--mix)', 'Mix') +
+    sw('background:var(--dub)', 'Recording') + sw('background:var(--edit);border-color:var(--edit-edge)', 'Editing') +
+    sw('background:var(--mix)', 'Mixing') +
 
     sw('border:2px dotted var(--fg1);background:transparent', 'By hand',
        READONLY ? 'Moved by hand' : 'Moved by hand \u2014 click the cell to give it back') +
-    (MODE === 'project' ? '<span class="k"><span class="duemark">Due</span> Deadline week</span>' : '') + '</div>';
+    (MODE === 'project' ? '<span class="k"><span class="duemark">Due</span> Submission week</span>' : '') + '</div>';
 }
 
 function wireScheduleBar() {
@@ -519,8 +521,8 @@ function renderPhoneMine() {
 function renderPhoneGrid() {
   const icon = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
   return '<div class="pw pg"><div class="pw-sticky">' + phoneSwitch() +
-    '<div class="pw-key"><span><i style="background:var(--dub)"></i>Dub</span><span><i style="background:var(--edit);box-shadow:inset 0 0 0 1px var(--edit-edge)"></i>Edit</span>' +
-    '<span><i style="background:var(--mix)"></i>Mix</span>' +
+    '<div class="pw-key"><span><i style="background:var(--dub)"></i>Recording</span><span><i style="background:var(--edit);box-shadow:inset 0 0 0 1px var(--edit-edge)"></i>Editing</span>' +
+    '<span><i style="background:var(--mix)"></i>Mixing</span>' +
     `<span class="pg-zoom" role="group" aria-label="Zoom"><button type="button" id="pgOut" aria-label="Zoom out">${icon('M4 10h12')}</button>` +
     `<button type="button" id="pgFit">Fit</button><button type="button" id="pgIn" aria-label="Zoom in">${icon('M4 10h12M10 4v12')}</button></span></div></div>` +
     renderEngineerGrid(true) + '</div>';
@@ -619,7 +621,7 @@ function runsCell(p) {
   if (!ds.length) return '<span class="muted-inline">\u2014</span>';
   const from = ds.map(([, d]) => d.from).sort()[0], to = ds.map(([, d]) => d.to).sort().pop();
   const weeks = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 86400000 + 1) / 7;
-  const tip = ds.map(([k, d]) => k[0].toUpperCase() + k.slice(1) + ' ' + shortDate(d.from) + ' \u2013 ' + shortDate(d.to)).join(' \u00b7 ');
+  const tip = ds.map(([k, d]) => PH_WORD[k] + ' ' + shortDate(d.from) + ' \u2013 ' + shortDate(d.to)).join(' \u00b7 ');
   return `<span class="runs" title="${esc(tip)}">` +
     `${esc(shortDate(from))} \u2013 ${esc(shortDate(to))}</span>` +
     `<span class="muted-inline"> \u00b7 ${Math.round(weeks)} wk${Math.round(weeks) === 1 ? '' : 's'}</span>`;
@@ -675,17 +677,17 @@ function renderProjects() {
     '<div class="spacer"></div>' +
     `<input type="search" id="pSearch" class="search" placeholder="Search projects, clients, engineers" ` +
       `aria-label="Search projects" value="${esc(SEARCH)}" autocomplete="off">` +
-    `<button class="btn small${SORT === 'deadline' ? ' primary' : ''}" data-sort="deadline">Deadline</button>` +
+    `<button class="btn small${SORT === 'deadline' ? ' primary' : ''}" data-sort="deadline">Submission</button>` +
     `<button class="btn small${SORT === 'title' ? ' primary' : ''}" data-sort="title">A\u2013Z</button>` +
     '</div><div id="formHost"></div>';
 
-  h += '<table class="projects"><thead><tr><th>Deadline</th><th>Project</th><th>Client</th>' +
+  h += '<table class="projects"><thead><tr><th>Submissions</th><th>Project</th><th>Client</th>' +
     '<th>Dates</th><th>Recordist</th><th>Mixer</th><th>Flags</th><th></th><th></th></tr></thead><tbody>';
   let divided = false;
   ps.forEach(p => {
     if (SORT === 'deadline' && !divided && passed(p)) {
       divided = true;
-      h += `<tr class="grp" data-grp="1"><td colspan="9">Deadline passed \u00b7 ` +
+      h += `<tr class="grp" data-grp="1"><td colspan="9">Submission passed \u00b7 ` +
         `${ps.filter(passed).length}</td></tr>`;
     }
     let flags = '';
@@ -702,7 +704,7 @@ function renderProjects() {
     const who = ph => [...new Set(p.rows.filter(r => r.phase === ph).map(r => r.engineer))]
       .join(' + ') || '\u2014';
     if (p.status === 'Complete') {
-      flags += `<span class="chip">completed ${esc(p.completed || '')}</span>`;
+      flags += `<span class="chip">completed ${esc(shortDate(p.completed || ''))}</span>`;
     }
     const cls = [p.status ? 'dim' : '', passed(p) ? 'gone' : '', p.locked ? 'locked' : ''].filter(Boolean).join(' ');
     const q = [p.title, p.series, p.client, who('Dub'), who('Edit'), who('Mix'), p.deadline,
@@ -711,7 +713,7 @@ function renderProjects() {
     const hide = SEARCH.trim() && !matchesAll(q, SEARCH);
     h += `<tr data-title="${esc(p.title)}" data-q="${esc(q)}"${hide ? ' hidden' : ''}` +
       `${cls ? ` class="${cls}"` : ''}>` +
-      `<td>${esc(p.deadline)}</td>` +
+      `<td class="subs">${bpSubs(p).map(s => `<div>${esc(shortDate(s.date))}${s.name ? `<small>${esc(s.name)}</small>` : ''}</div>`).join('')}</td>` +
       `<td><b>${esc(p.title)}</b>${p.series ? `<div class="muted-inline">${esc(p.series)}</div>` : ''}</td><td>${esc(p.client)}</td>` +
       `<td>${runsCell(p)}</td><td>${esc(who('Dub'))}</td><td>${esc(who('Mix'))}</td>` +
       `<td>${flags}</td>` +
@@ -757,13 +759,13 @@ function wireProjects() {
   const sb = $('pSearch');
   if (sb) { sb.addEventListener('input', () => { SEARCH = sb.value; applySearch(); }); applySearch(); }
   const add = $('addBtn');
-  if (add) add.addEventListener('click', () => projectForm(null));
+  if (add) add.addEventListener('click', () => leaveForm(() => projectForm(null)));
   const td = $('toggleDone');
-  if (td) td.addEventListener('click', () => { SHOW_DONE = !SHOW_DONE; paint(); });
+  if (td) td.addEventListener('click', () => leaveForm(() => { SHOW_DONE = !SHOW_DONE; paint(); }));
   document.querySelectorAll('[data-sort]').forEach(b =>
-    b.addEventListener('click', () => { SORT = b.dataset.sort; paint(); }));
+    b.addEventListener('click', () => leaveForm(() => { SORT = b.dataset.sort; paint(); })));
   document.querySelectorAll('table.projects tbody tr').forEach(tr =>
-    tr.addEventListener('click', () => openForm(tr.dataset.title)));
+    tr.addEventListener('click', () => leaveForm(() => openForm(tr.dataset.title))));
 
   // Wired AFTER the row handler and stopping propagation, or locking a project would
   // also open its form.
@@ -859,7 +861,7 @@ function renderReport() {
       r.month === String(BOOT.today_week).slice(0, 7));
     if (open.length) {
       h += '<table class="projects"><thead><tr><th>Due</th><th>Project</th><th>Client</th><th></th></tr></thead><tbody>' +
-        open.map(p => `<tr><td>${esc(p.deadline)}</td><td><b>${esc(p.title)}</b></td><td>${esc(p.client)}</td>` +
+        open.map(p => `<tr><td>${esc(shortDate(p.deadline))}</td><td><b>${esc(p.title)}</b></td><td>${esc(p.client)}</td>` +
           `<td class="lockcell"><button class="btn small" data-done="${esc(p.title)}">Mark complete</button></td></tr>`).join('') +
         '</tbody></table>';
     }
@@ -869,12 +871,12 @@ function renderReport() {
   const t = r.totals;
   h += `<p class="lede"><b>${t.projects} project${t.projects === 1 ? '' : 's'}</b> delivered, ` +
     `<b>${t.weeks} booked week${t.weeks === 1 ? '' : 's'}</b> of work` +
-    (t.late ? ` \u00b7 ${t.on_or_before} on or before the deadline, <b>${t.late} late</b>`
-            : ' \u00b7 all on or before the deadline') + '.</p>';
+    (t.late ? ` \u00b7 ${t.on_or_before} on or before the submission date, <b>${t.late} late</b>`
+            : ' \u00b7 all on or before the submission date') + '.</p>';
 
   h += '<table class="projects"><thead><tr><th>Delivered</th><th>Project</th><th>Client</th>' +
     '<th>Dates</th><th>Recordist</th><th>Editor</th><th>Mixer</th>' +
-    '<th class="n">Weeks booked</th><th>Against deadline</th></tr></thead><tbody>' +
+    '<th class="n">Weeks booked</th><th>Against submission</th></tr></thead><tbody>' +
     r.projects.map(p => {
       const d = p.days_early;
       const vs = d === null ? '\u2014'
@@ -885,7 +887,7 @@ function renderReport() {
       if (p.music) flags += '<span class="chip">music</span>';
       if (p.special) flags += '<span class="chip">special</span>';
       if (p.atmos) flags += '<span class="chip">atmos</span>';
-      return `<tr><td>${esc(p.completed)}</td><td><b>${esc(p.title)}</b> ${flags}</td>` +
+      return `<tr><td>${esc(shortDate(p.completed))}</td><td><b>${esc(p.title)}</b> ${flags}</td>` +
         `<td>${esc(p.client)}</td><td>${runsCell({ dates: p.dates })}</td>` +
         `<td>${esc(p.dub.join(' + ') || '\u2014')}</td>` +
         `<td>${esc(p.edit.join(' + ') || '\u2014')}</td>` +
@@ -975,7 +977,7 @@ function renderHistory() {
     evs.map(e => `<tr data-ev="${e.index}" data-k="${esc(e.action)}" data-q="${esc(histText(e))}"` +
         `${histShown(e) ? '' : ' hidden'}${OPENED && OPENED.event &&
         OPENED.event.index === e.index ? ' class="on"' : ''}>` +
-      `<td class="mono">${esc(e.at)}</td><td>${esc(e.summary || e.action)}</td>` +
+      `<td>${esc(shortDate(String(e.at).slice(0, 10)))} · ${esc(String(e.at).slice(11, 16))}</td><td>${esc(String(e.summary || e.action).replace(/\b\d{4}-\d\d-\d\d\b/g, x => shortDate(x)))}</td>` +
       `<td class="muted">${esc(String(e.by || '').split('@')[0])}</td>` +
       `<td>${e.index === HISTORY.latest
         ? '<span class="chip">most recent</span>' : ''}</td></tr>`).join('') +
@@ -1086,13 +1088,13 @@ function renderAnalysis() {
 
   h += `<div class="head"><span class="bar"></span><h2>Taking a new job</h2><span class="n">Any box can stay empty</span></div>` +
     '<div class="job" id="anJob">' +
-    [['dub', 'Dub'], ['edit', 'Edit'], ['mix', 'Mix']].map(([k, n]) =>
+    [['dub', 'Recording'], ['edit', 'Editing'], ['mix', 'Mixing']].map(([k, n]) =>
       `<div class="jrow"><div class="nm"><i class="sw" style="background:var(--${k})"></i>${n}</div>` +
       `<input type="text" id="aj_${k}_a" placeholder="optional" aria-label="${n} start" autocomplete="off"><span class="ar">→</span>` +
       `<input type="text" id="aj_${k}_b" placeholder="optional" aria-label="${n} end" autocomplete="off">` +
       `<div class="res empty" id="aj_${k}_r">not used</div></div>`).join('') +
-    '<div class="dlrow"><span class="lab">Deadline</span>' +
-    '<input type="text" id="aj_dl" placeholder="optional" aria-label="Deadline" autocomplete="off"><div class="all" id="aj_all"></div></div></div>';
+    '<div class="dlrow"><span class="lab">Submission</span>' +
+    '<input type="text" id="aj_dl" placeholder="optional" aria-label="Submission" autocomplete="off"><div class="all" id="aj_all"></div></div></div>';
 
   h += `<div class="head"><span class="bar"></span><h2>Who is free, week by week</h2></div>` + anHeat(m);
 
@@ -1113,7 +1115,7 @@ function renderAnalysis() {
   h += fold('Demand against supply, week by week', 'projects per week against the people who can do them',
     '<div class="grid2">' +
     // Supply is people times the projects each may carry at once (Rudolf, 2026-10-29).
-    demandCard(a, 'recedit', 'Dub or edit — projects per week', a.pools.recedit, a.pools.recedit.length * (a.limit || 1)) +
+    demandCard(a, 'recedit', 'Recording or editing — projects per week', a.pools.recedit, a.pools.recedit.length * (a.limit || 1)) +
     demandCard(a, 'adv_mix', 'Advanced mix — projects per week', a.pools.adv_mix, a.pools.adv_mix.length * (a.limit || 1),
                a.pools.adv_mix_incl_overflow.length - a.pools.adv_mix.length) + '</div>' + freeCard(a), false);
   h += fold('Where the work comes from', 'by client', clientCard(a), false);
@@ -1168,10 +1170,10 @@ function anVerdict(m, a) {
   const S = { de: m.cap('de'), am: m.cap('am') };
   const last = AN_MONTHS[new Date(m.g.weeks[m.n - 1] + 'T00:00:00Z').getUTCMonth()];
   const sentence = s => {
-    if (s.status === 'ok') return s.k === 'de' ? `room for about ${plural(s.min, 'more dub/edit project')} through ${last}`
+    if (s.status === 'ok') return s.k === 'de' ? `room for about ${plural(s.min, 'more recording or editing project')} through ${last}`
       : `room for at least ${plural(s.min, 'more Advanced mix', 'more Advanced mixes')} every week`;
-    if (s.status === 'tight') return `${s.k === 'de' ? 'dub and edit are' : 'Advanced mixing is'} tight in ${anWeeks(m, s.tight)}`;
-    return `no room for ${s.k === 'de' ? 'dub or edit' : 'Advanced mixing'} in ${anWeeks(m, s.none)}`;
+    if (s.status === 'tight') return `${s.k === 'de' ? 'recording and editing are' : 'Advanced mixing is'} tight in ${anWeeks(m, s.tight)}`;
+    return `no room for ${s.k === 'de' ? 'recording or editing' : 'Advanced mixing'} in ${anWeeks(m, s.none)}`;
   };
   const worst = AN_RANK[S.de.status] >= AN_RANK[S.am.status] ? S.de.status : S.am.status;
   const cap1 = x => x.charAt(0).toUpperCase() + x.slice(1);
@@ -1182,7 +1184,7 @@ function anVerdict(m, a) {
     '<div class="caps">' + ['de', 'am'].map(k => { const s = S[k];
       const sub = s.status === 'ok' ? `Always room for at least ${s.min}`
         : s.status === 'tight' ? `Room for only 1 in ${plural(s.tight.length, 'week')}` : `No room in ${plural(s.none.length, 'week')}`;
-      return `<div class="cap"><div class="row1"><span class="lab">${k === 'de' ? 'Dub or edit' : 'Advanced mix'}</span>` +
+      return `<div class="cap"><div class="row1"><span class="lab">${k === 'de' ? 'Recording or editing' : 'Advanced mixing'}</span>` +
         `<span class="st ${s.status}">${AN_STATUS[s.status]}</span></div><div class="big">${s.size} can do it</div>` +
         `<div class="sub">${sub}</div><div class="sub">Least room: ${s.min} in the week of ${esc(shortDate(m.g.weeks[s.minW]))}</div></div>`; }).join('') +
     '</div></section>';
@@ -1202,12 +1204,12 @@ function anHeat(m) {
   h += `<table class="hm2"><colgroup><col class="l"></colgroup><thead><tr><th></th>${months}</tr><tr><th></th>` +
     g.weeks.map((w, k) => `<th class="${k === 0 ? 'now' : ''}">${dt(k).getUTCDate()}</th>`).join('') + '</tr></thead><tbody>';
   g.engineers.forEach(e => {
-    const tags = [e.recedit ? 'D/E' : '', e.adv_mix ? 'Mix' : '', e.reserve ? 'Reserve' : ''].filter(Boolean).join(' · ');
+    const tags = [e.recedit ? 'Rec/Edit' : '', e.adv_mix ? 'Mix' : '', e.reserve ? 'Reserve' : ''].filter(Boolean).join(' · ');
     h += `<tr><th class="who">${esc(e.name)}<em>${tags}</em></th>` + e.cells.map((c, k) => {
       const p = c.projects || 0, cls = p > lim ? 'pover' : p ? 'p' + Math.min(3, p) : 'c0';
       return `<td class="${cls}${k === 0 ? ' nowc' : ''}" title="${esc(e.name + ', week of ' + shortDate(g.weeks[k]) + ': ' + (c.work.join(' + ') || 'free'))}">${p > 1 ? p : ''}</td>`; }).join('') + '</tr>';
   });
-  [['de', 'dub/edit'], ['am', 'Adv. mix']].forEach(([k, label], ix) => {
+  [['de', 'rec/edit'], ['am', 'Adv. mix']].forEach(([k, label], ix) => {
     h += `<tr class="sumrow${ix === 0 ? ' first' : ''}"><th class="who">Room for ${label}</th>` +
       g.weeks.map((w, kk) => { const c = m.freeCount(k, kk), st = m.stOf(c);
         return `<td class="f-${st}${kk === 0 ? ' nowc' : ''}" title="Room for ${c} more in the week of ${esc(shortDate(w))}: ${AN_STATUS[st]}">${c}</td>`; }).join('') + '</tr>';
@@ -1232,7 +1234,7 @@ function wireAnalysis() {
   const t0 = Date.parse(m.g.weeks[0] + 'T00:00:00Z');
   const wIdx = t => Math.floor((t - t0) / (7 * 86400000));
   const wl = i => shortDate(m.g.weeks[i]);
-  const PH = [['dub', 'Dub', 'de'], ['edit', 'Edit', 'de'], ['mix', 'Mix', 'am']];
+  const PH = [['dub', 'Recording', 'de'], ['edit', 'Editing', 'de'], ['mix', 'Mixing', 'am']];
 
   const checkPhase = (pk, a, b) => {
     if (a === null && b === null) return null;
@@ -1275,7 +1277,7 @@ function wireAnalysis() {
     });
     const DL = D.parseDay($('aj_dl').value, today); $('aj_dl').classList.toggle('bad', Number.isNaN(DL));
     let late = '';
-    if (DL !== null && !Number.isNaN(DL)) { const l = ends.filter(([, e]) => e > DL); if (l.length) late = `${l[0][0]} ends after the deadline. `; }
+    if (DL !== null && !Number.isNaN(DL)) { const l = ends.filter(([, e]) => e > DL); if (l.length) late = `${l[0][0]} ends after the submission date. `; }
     const ar = $('aj_all');
     const cover = !parts.length ? 'Every phase you typed has someone free.' : worst === 'short' ? `Not covered: ${parts.join(', ')}.`
       : `Covered, but ${parts.join(' and ')} ${parts.length > 1 ? 'are' : 'is'} tight.`;
@@ -1374,7 +1376,7 @@ function freeCard(a) {
   }).join('');
   return '<div class="card"><div class="t">Who is free, week by week</div>' +
     '<div class="s">Next 10 weeks</div>' +
-    '<table class="projects"><thead><tr><th>Week</th><th>Free for dub or edit</th>' +
+    '<table class="projects"><thead><tr><th>Week</th><th>Free for recording or editing</th>' +
     `<th>Free for Advanced mix</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -1458,7 +1460,7 @@ function paintReplan() {
 }
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
-const PH_LABEL = { Dub: 'Dub', Edit: 'Edit', Mix: 'Mix' };
+const PH_LABEL = { Dub: 'Recording', Edit: 'Editing', Mix: 'Mixing' };
 
 function leftAloneRow(l) {
   const kind = { complete: ['Complete', 'Finished work stays as it is.'],
@@ -1598,13 +1600,15 @@ function dateBox(id, label, iso, placeholder) {
     '</span>';
 }
 
-const PHASES = [['dub', 'Dub'], ['edit', 'Edit'], ['mix', 'Mix']];
+const PHASES = [['dub', 'Recording'], ['edit', 'Editing'], ['mix', 'Mixing']];
 
 // What the boxes say, run through the shared rules (dates.js).
 function readDates() {
   const phases = {};
   PHASES.forEach(([k]) => { phases[k] = { a: parseDay($('f_' + k + '_from').value), b: parseDay($('f_' + k + '_to').value) }; });
-  const deadline = parseDay($('f_deadline').value);
+  // The last submission is the one the work has to fit; one that cannot be read is said first.
+  const subs = subInputs().map(x => parseDay(x.value));
+  const deadline = subs.find(Number.isNaN) !== undefined ? NaN : subs.includes(null) ? null : Math.max(...subs);
   const r = DATES.checkPhases({ deadline, phases });
   r.deadline = deadline;
   r.used = PHASES.filter(([k]) => r.phases[k].snapped);
@@ -1630,8 +1634,8 @@ function drawDates() {
     } else { snap.className = 'snap none'; snap.textContent = ph.none ? 'not used' : ''; }
     const el = $('e_' + k); el.hidden = !e.length; el.textContent = e.join(' ');
   });
-  const dlBad = $('f_deadline').value.trim() && Number.isNaN(d.deadline);
-  $('f_deadline').classList.toggle('bad', !!dlBad);
+  const dlBad = Number.isNaN(d.deadline);
+  subInputs().forEach(x => x.classList.toggle('bad', Number.isNaN(parseDay(x.value))));
 
   // the strip: the phases as bars on one week axis, the deadline as a marker
   const used = d.used, strip = $('phStrip'), ov = $('phOv');
@@ -1668,7 +1672,7 @@ function drawDates() {
     [['dub', 'edit'], ['edit', 'mix'], ['dub', 'mix']].forEach(([x, y]) => {
       if (!sn(x) || !sn(y)) return;
       const w = Object.keys(cover).filter(t => cover[t].includes(x) && cover[t].includes(y)).length;
-      if (w) parts.push(`${x[0].toUpperCase() + x.slice(1)} + ${y} share ${w} wk${w > 1 ? 's' : ''}`);
+      if (w) parts.push(`${PH_WORD[x]} + ${PH_WORD[y].toLowerCase()} share ${w} wk${w > 1 ? 's' : ''}`);
     });
     ov.className = parts.length ? 'ov' : 'ov none';
     ov.textContent = parts.length ? parts.join('  ·  ') : 'No phases overlap';
@@ -1678,13 +1682,13 @@ function drawDates() {
   let note = '';
   if (bad) note = 'Fix the highlighted dates to continue.';
   else if (!d.used.length) note = 'Add at least one phase.';
-  else if (d.deadline === null) note = 'Add the deadline.';
+  else if (d.deadline === null) note = 'Add the submission date.';
   $('f_save').disabled = $('f_check').disabled = !!note;
   $('f_note').textContent = note;
 }
 
 function wireDates() {
-  const ids = ['f_deadline', ...PHASES.flatMap(([k]) => ['f_' + k + '_from', 'f_' + k + '_to'])];
+  const ids = [...subInputs().map(x => x.id), ...PHASES.flatMap(([k]) => ['f_' + k + '_from', 'f_' + k + '_to'])];
   ids.forEach(id => {
     const el = $(id);
     el.addEventListener('input', drawDates);
@@ -1842,6 +1846,23 @@ function wireTitle(p) {
   show();
 }
 
+// A box for each thing the project hands in. Adding or renaming one is done on the calendar.
+const subBoxes = p => (p && bpSubs(p).length ? bpSubs(p) : [{ name: '', date: '' }]).map((s, i) => {
+  const label = s.name ? s.name + ' due' : 'Submission';
+  return `<label for="f_sub${i}">${esc(label)}</label>${dateBox('f_sub' + i, label, s.date, 'e.g. 20 Dec')}`;
+}).join('');
+const subInputs = () => [...document.querySelectorAll('#formHost .fsubs input')];
+
+// Leaving the form with something changed in it asks first, as the side panels do.
+let FORM_WAS = '';
+const formState = () => JSON.stringify([...document.querySelectorAll('#formHost input,#formHost select')].map(x => x.type === 'checkbox' ? x.checked : x.value));
+function leaveForm(go) {
+  const bar = document.querySelector('#formHost .formactions');
+  if (!bar || formState() === FORM_WAS) { go(); return; }
+  bar.scrollIntoView({ block: 'nearest' });
+  askDiscard(bar, () => { closeCal(); $('formHost').innerHTML = ''; go(); });
+}
+
 function openForm(title) {
   const p = title ? BOOT.projects.find(x => x.title === title) : null;
   // A saved pick who has left the roster stays visible, so saving says so instead of quietly choosing again.
@@ -1857,7 +1878,7 @@ function openForm(title) {
       <div class="f"><label for="f_client">Client</label>
         <input type="text" id="f_client" list="clientList" value="${esc(p ? p.client : 'Netflix')}">
         <datalist id="clientList">${(BOOT.clients || []).map(c => `<option>${esc(c)}</option>`).join('')}</datalist></div>
-      <div class="f"><label for="f_deadline">Deadline</label>${dateBox('f_deadline', 'Deadline', p ? p.deadline : '', 'e.g. 20 Dec')}</div>
+      <div class="f fsubs">${subBoxes(p)}</div>
       <div class="f"><label for="f_level">Mix level</label><select id="f_level">
         <option${p && p.mix_level === 'Developing' ? '' : ' selected'}>Advanced</option>
         <option${p && p.mix_level === 'Developing' ? ' selected' : ''}>Developing</option></select></div>
@@ -1879,7 +1900,7 @@ function openForm(title) {
     <div class="phases2">
       <div>
         <span class="lab">When each phase runs</span>
-        ${[['dub', 'Dub'], ['edit', 'Edit'], ['mix', 'Mix']].map(([k, label]) => {
+        ${[['dub', 'Recording'], ['edit', 'Editing'], ['mix', 'Mixing']].map(([k, label]) => {
           const d = (p && p.dates && p.dates[k]) || { from: '', to: '' };
           return `<div class="ph" id="ph_${k}"><div class="name"><i class="sw" style="background:var(--${k})"></i>${label}</div>` +
             dateBox(`f_${k}_from`, label + ' start', d.from) + '<span class="arrow">\u2192</span>' +
@@ -1897,9 +1918,9 @@ function openForm(title) {
       <div class="pickhead">Who does it \u2014 leave on Auto and the engine decides</div>
       <div class="fields">
         <div class="f"><label for="f_rec">Recordist</label><select id="f_rec">${opts(p && p.recordist_pick)}</select></div>
-        <div class="f" title="Splits the dub between the two, the first name taking the earlier weeks">
+        <div class="f" title="Splits the recording between the two, the first name taking the earlier weeks">
           <label for="f_rec2">Second recordist \u00b7 later weeks</label><select id="f_rec2">${opts(p && p.recordist_pick_2)}</select></div>
-        <div class="f" title="Auto prefers the recordist, and hands the edit to someone else only when that avoids an overlap">
+        <div class="f" title="Auto prefers the recordist, and hands the editing to someone else only when that avoids an overlap">
           <label for="f_ed">Editor</label><select id="f_ed">${opts(p && p.editor_pick)}</select></div>
         <div class="f" title="A manual pick overrides every rule and is flagged">
           <label for="f_mixer">Mixer</label><select id="f_mixer">${opts(p && p.mixer_pick)}</select></div>
@@ -1925,7 +1946,8 @@ function openForm(title) {
   $('formHost').scrollIntoView({ block: 'nearest' });
   $('f_check').addEventListener('click', () => submitForm(p, true));
   $('f_save').addEventListener('click', () => submitForm(p, false));
-  $('f_close').addEventListener('click', () => { closeCal(); $('formHost').innerHTML = ''; });
+  $('f_close').addEventListener('click', () => leaveForm(() => { closeCal(); $('formHost').innerHTML = ''; }));
+  FORM_WAS = formState();
   if ($('f_cancel')) $('f_cancel').addEventListener('click', async () => {
     const to = p.status === 'Cancelled' ? '' : 'Cancelled';
     // Cancelling frees the weeks, so it is the one status change that alters the
@@ -1975,7 +1997,7 @@ function formValues(p, dryRun) {
     title: $('f_title').value.trim(),
     original_title: p ? p.title : '',
     client: $('f_client').value.trim(),
-    deadline: iso('f_deadline'),
+    submissions: subInputs().map((x, i) => ({ name: ((p && bpSubs(p)[i]) || {}).name || '', date: iso(x.id) })),
     dub_from: iso('f_dub_from'), dub_to: iso('f_dub_to'),
     edit_from: iso('f_edit_from'), edit_to: iso('f_edit_to'),
     mix_from: iso('f_mix_from'), mix_to: iso('f_mix_to'),
@@ -2029,8 +2051,8 @@ async function submitForm(p, dryRun) {
     h += '<table class="projects" style="margin-top:10px"><thead><tr><th>Phase</th>' +
       '<th>Engineer</th><th>From</th><th>To</th></tr></thead><tbody>' +
       r.rows.map(x => `<tr><td><span class="sw" style="background:${PHASE_BG[x.phase] || 'transparent'}"></span>` +
-        `${esc(x.phase)}</td><td>${esc(x.engineer)}${continuesTag(r, x)}</td><td>${esc(x.start)}</td>` +
-        `<td>${esc(x.end)}</td></tr>`).join('') + '</tbody></table>';
+        `${esc(PH_WORD[x.phase] || x.phase)}</td><td>${esc(x.engineer)}${continuesTag(r, x)}</td><td>${esc(shortDate(x.start))}</td>` +
+        `<td>${esc(shortDate(x.end))}</td></tr>`).join('') + '</tbody></table>';
   }
   [r.warnings].concat(r.clashes).filter(Boolean).forEach(x => { h += `<div class="msg">${esc(x)}</div>`; });
   const note = [r.record_note, r.mix_note].filter(Boolean).join(' \u00b7 ');
@@ -2213,8 +2235,8 @@ function wireDrag() {
 async function confirmMove(move) {
   const pre = await post('/api/reassign', move);
   if (!pre.ok) return alert(pre.error || 'Could not move that.');
-  const lines = [`${move.project} · ${move.phase}`,
-                 `week of ${move.week_start}`,
+  const lines = [`${move.project} · ${PH_WORD[move.phase] || move.phase}`,
+                 `week of ${shortDate(move.week_start)}`,
                  `${pre.from}  →  ${move.to_engineer}`];
   // What it costs, measured against the same ranked objective the planner uses. The
   // move is still yours to make — a hand pick beats every rule — but you get to make

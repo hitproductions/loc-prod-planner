@@ -67,8 +67,8 @@ function paintNav() {
   }
 }
 function wireNav() {
-  document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => goTo(b.dataset.page === 'team' ? 'schedule' : b.dataset.page)));
-  document.querySelectorAll('#subnav button').forEach(b => b.addEventListener('click', () => goTo(b.dataset.view)));
+  document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => leaveForm(() => goTo(b.dataset.page === 'team' ? 'schedule' : b.dataset.page))));
+  document.querySelectorAll('#subnav button').forEach(b => b.addEventListener('click', () => leaveForm(() => goTo(b.dataset.view))));
 }
 
 // ---- a short message with somewhere to go next

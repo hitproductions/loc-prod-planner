@@ -48,7 +48,7 @@
   //   a/b are what parseDay returned. Returns { phases, errors, used } where each phase is
   //   { a, b, none, snapped: [mondayOfStart, mondayOfEnd] | null } and errors is a list per phase.
   function checkPhases(input) {
-    const labels = { dub: 'Dub', edit: 'Edit', mix: 'Mix' };
+    const labels = { dub: 'Recording', edit: 'Editing', mix: 'Mixing' };
     const out = { phases: {}, errors: {}, used: [] };
     PHASES.forEach(k => {
       const a = input.phases[k].a, b = input.phases[k].b, e = [];
@@ -65,12 +65,12 @@
     const sn = k => out.phases[k].snapped;
     // Any phase may overlap any other. The only order kept: a phase cannot BEGIN before the
     // one it works on has begun.
-    if (sn('dub') && sn('edit') && sn('edit')[0] < sn('dub')[0]) out.errors.edit.push('Edit cannot start before the dub starts.');
-    if (sn('edit') && sn('mix') && sn('mix')[0] < sn('edit')[0]) out.errors.mix.push('Mix cannot start before the edit starts.');
-    if (sn('dub') && sn('mix') && !sn('edit') && sn('mix')[0] < sn('dub')[0]) out.errors.mix.push('Mix cannot start before the dub starts.');
+    if (sn('dub') && sn('edit') && sn('edit')[0] < sn('dub')[0]) out.errors.edit.push('Editing cannot start before recording starts.');
+    if (sn('edit') && sn('mix') && sn('mix')[0] < sn('edit')[0]) out.errors.mix.push('Mixing cannot start before editing starts.');
+    if (sn('dub') && sn('mix') && !sn('edit') && sn('mix')[0] < sn('dub')[0]) out.errors.mix.push('Mixing cannot start before recording starts.');
     const dl = input.deadline;
     if (dl != null && !Number.isNaN(dl))
-      PHASES.forEach(k => { if (sn(k) && sn(k)[1] > mondayOf(dl)) out.errors[k].push('Ends after the deadline.'); });
+      PHASES.forEach(k => { if (sn(k) && sn(k)[1] > mondayOf(dl)) out.errors[k].push('Ends after the submission date.'); });
     out.used = PHASES.filter(k => sn(k));
     return out;
   }
