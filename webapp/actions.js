@@ -18,13 +18,63 @@ const live = book => A.activeRows(book.bookings);
 const yes = v => /^yes$/i.test(String(v == null ? '' : v).trim());
 const nextRow = book => book.bookings.reduce((n, b) => Math.max(n, b.row_number || 0), 1) + 1;
 
+// ---------------------------------------------------------------- clashes worth saying
+// Said, never refused, and never read by the planner when it books (Tara, 2026-12-23).
+const PHASE_WORDS = { Dub: 'recording', Edit: 'editing', Mix: 'mixing', 'Dub+Edit': 'recording and editing' };
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const sayDay = iso => `${Number(iso.slice(8))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][iso.slice(5, 7) - 1]}`;
+const sayRange = (a, b) => a === b ? sayDay(a) : a.slice(0, 7) === b.slice(0, 7) ? `${Number(a.slice(8))}\u2013${sayDay(b)}` : `${sayDay(a)} \u2013 ${sayDay(b)}`;
+
+// Bookings that run into the engineer's own leave. A booking is whole weeks; where the project
+// says which days the phase runs, only those days count.
+function leaveClashes(rows, projects, timeoff) {
+  const out = [];
+  rows.forEach(b => {
+    const p = (projects || []).find(x => x.project_title === b.project) || {};
+    const keys = { Dub: ['dub'], Edit: ['edit'], Mix: ['mix'], 'Dub+Edit': ['dub', 'edit'] }[b.phase] || [];
+    const from = keys.map(k => p[k + '_from']).filter(Boolean).sort()[0], to = keys.map(k => p[k + '_to']).filter(Boolean).sort().pop();
+    const a = from && from > b.start_date ? from : b.start_date, z = to && to < b.end_date ? to : b.end_date;
+    (timeoff || []).forEach(t => {
+      if (t.type !== 'Leave' || !sameName(t.who, b.engineer) || t.to < a || t.from > z) return;
+      out.push({ engineer: b.engineer, project: b.project, phase: b.phase, from: t.from, to: t.to });
+    });
+  });
+  return out.filter((x, i) => out.findIndex(y => ['engineer', 'project', 'phase', 'from'].every(k => x[k] === y[k])) === i);
+}
+const leaveNotes = (rows, projects, timeoff) => leaveClashes(rows, projects, timeoff)
+  .map(c => `${c.engineer} is on leave ${sayRange(c.from, c.to)}, during ${PHASE_WORDS[c.phase] || c.phase}.`);
+
+// Planning a project again starts from its picks, so a week someone dragged to another engineer can
+// go back. It still does; it no longer does it without a word.
+const movedNotes = (before, after) => before.filter(b => /moved by hand/i.test(b.note || '')).map(b => {
+  const now = after.find(x => x.phase === b.phase && x.start_date <= b.start_date && b.start_date <= x.end_date);
+  return now && now.engineer === b.engineer ? '' : `The week of ${sayDay(b.start_date)} was moved by hand to ${b.engineer}. ` +
+    (now ? `It is ${now.engineer}'s again.` : 'It is no longer booked.');
+}).filter(Boolean);
+
+// Submissions that fall before the work they are made of, or on a holiday. The dubbing cannot be
+// handed in before recording starts; anything else (subtitles, say) only before the project does.
+function submissionNotes(project, timeoff) {
+  const out = [], starts = ['pre_from', 'dub_from', 'edit_from', 'mix_from'].map(f => project[f]).filter(Boolean).sort();
+  D.submissionsOf(project).forEach(s => {
+    const name = s.name || 'The submission', dub = /\bdub/i.test(s.name) && project.dub_from;
+    if (dub && s.date < dub) out.push(`${name} is due ${sayDay(s.date)}, before recording starts on ${sayDay(dub)}.`);
+    else if (starts.length && s.date < starts[0]) out.push(`${name} is due ${sayDay(s.date)}, before the project starts on ${sayDay(starts[0])}.`);
+    const off = (timeoff || []).find(t => t.type === 'Holiday' && t.from <= s.date && s.date <= t.to);
+    if (off) out.push(`${name} is due on a holiday, ${off.note || 'holiday'} (${sayDay(s.date)}).`);
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------- drag a week
 
 // Everything a hand move is allowed to do but probably should not. A manual pick beats
 // every rule — that is the contract for the pick columns, and a drag must not be
 // stricter — so these are warnings, never refusals.
-function reassignWarnings(row, wi, to, rows, engineers) {
+function reassignWarnings(row, wi, to, rows, engineers, book) {
   const out = [];
+  leaveNotes([{ ...row, engineer: to, start_date: A.weekStart(wi), end_date: A.weekEnd(wi) }], (book || {}).projects, (book || {}).timeoff)
+    .forEach(text => out.push({ kind: 'leave', text }));
   const t = engineers.find(e => e.name === to) || {};
   // Only a clash when it takes them OVER the limit (Rudolf, 2026-10-29): up to
   // A.PROJECT_LIMIT projects at once is normal, and the same title is the same project.
@@ -63,7 +113,7 @@ function reassignWeek(book, payload) {
   if (!row) return { ok: false, error: 'That week is no longer booked — reload and try again.' };
   if (row.engineer === to) return { ok: false, error: `${to} already has that week.` };
 
-  const warnings = reassignWarnings(row, wi, to, rows, book.engineers);
+  const warnings = reassignWarnings(row, wi, to, rows, book.engineers, book);
 
   // What the move would COST, before it is made. Every experiment used to be a write;
   // the book is in memory now, so the same ranked objective that judges a re-plan can
@@ -248,6 +298,8 @@ function saveProject(book, payload) {
     recordist: out.recordist, dubber: out.dubber || out.recordist,
     editor: out.editor || out.recordist, mixer: out.mixer,
     warnings: out.warnings || '',
+    clashes: movedNotes(rows.filter(b => titles.includes(b.project)), out.booking_rows || [])
+      .concat(leaveNotes(out.booking_rows || [], [project], book.timeoff)),
     record_note: out.record_note || '', mix_note: out.mix_note || '',
     rows: (out.booking_rows || []).map(b => ({ phase: b.phase, engineer: b.engineer,
       start: b.start_date, end: b.end_date })),
@@ -433,7 +485,8 @@ function saveOverview(book, payload) {
   const title = prior && T.key(wanted) === T.key(original) ? wanted : T.uniqueTitle(wanted, others);
   const day = f => String(p[f] || '').trim().slice(0, 10);
 
-  const errors = [];
+  const errors = [], at = {};      // at: which box an error is about
+  const bad = (msg, box) => { errors.push(msg); at[msg] = at[msg] || box; };
   // The last submission is the deadline. A page opened before there could be several sends the
   // one date, which moves what was due then.
   let deadline = day('deadline'), submissions = [];
@@ -444,20 +497,21 @@ function saveOverview(book, payload) {
   } else {
     const sub = D.cleanSubmissions(p.submissions);
     errors.push(...sub.errors);
+    Object.assign(at, sub.at);
     deadline = sub.list.length ? sub.list[sub.list.length - 1].date : '';
     submissions = sub.list.length === 1 && !sub.list[0].name ? [] : sub.list;
   }
   const preFrom = day('pre_from'), preTo = day('pre_to');
   if (preFrom || preTo) {
-    if (!D.isoOk(preFrom) || !D.isoOk(preTo)) errors.push('Pre-production needs both a start and an end date, as real dates.');
-    else if (preTo < preFrom) errors.push('Pre-production starts after it ends.');
-    else if (D.isoOk(deadline) && preTo > deadline) errors.push('Pre-production must end by the submission date.');
+    if (!D.isoOk(preFrom) || !D.isoOk(preTo)) bad('Pre-production needs both a start and an end date, as real dates.', D.isoOk(preFrom) ? 'pre_to' : 'pre_from');
+    else if (preTo < preFrom) bad('Pre-production starts after it ends.', 'pre_to');
+    else if (D.isoOk(deadline) && preTo > deadline) bad('Pre-production must end by the submission date.', 'pre_to');
   }
-  if (wanted && !String(p.client || '').trim()) errors.push('Add the client.');
+  if (!String(p.client || '').trim()) bad('Add the client.', 'client');
   // Typed, and blank for most: what counts as a category is the client's own (2026-12-23).
   const category = D.tidy(p.category, 80);
   const prodStatus = String(p.prod_status || '');
-  if (!D.STATUSES.includes(prodStatus)) errors.push('Choose a production status from the list.');
+  if (!D.STATUSES.includes(prodStatus)) bad('Choose a production status from the list.', 'status');
 
   const base = prior || { mix_level_required: 'Advanced', music_songs: 'No', special_project: 'No', atmos_required: 'No', series: '',
     recordist_override: 'Auto', recordist_override_2: 'Auto', editor_override: 'Auto', mixer_override: 'Auto', status: '', completed: '' };
@@ -473,11 +527,17 @@ function saveOverview(book, payload) {
   const hasPre = !!(preFrom && preTo);
   norm.errors.forEach(e => {
     // A project can be pre-production only for now; the engine's own forms cannot.
-    if (/At least one phase must have weeks/.test(e)) { if (!hasPre && !errors.length) errors.push('Add dates for at least one phase.'); return; }
+    if (/At least one phase must have weeks/.test(e)) { if (!hasPre) bad('Add dates for at least one phase.', 'dub_from'); return; }
     if (/^Deadline must be/.test(e) && p.submissions !== undefined) return;   // already said, by name
-    errors.push(calendarWords(e));
+    // "Recording starts after it ends." is about recording's dates, and so on.
+    const words = calendarWords(e), k = { Recording: 'dub', Editing: 'edit', Mixing: 'mix' }[words.split(' ')[0]];
+    if (/name/.test(words) && /project/.test(words)) return bad(words, 'title');
+    // Past the submission: the phase that runs over, not the whole form.
+    const over = !k && /^Every phase/.test(words) && ['mix', 'edit', 'dub'].find(x => raw[x + '_to'] > deadline);
+    if (over) return bad(words, over + '_to');
+    bad(words, k ? k + (D.isoOk(raw[k + '_from']) && !/cannot start/.test(words) ? '_to' : '_from') : undefined);
   });
-  if (errors.length) return { ok: false, errors: [...new Set(errors)] };
+  if (errors.length) return { ok: false, errors: [...new Set(errors)], at };
 
   const project = { ...norm.project, ...D.carry(prior), submissions, category, prod_status: prodStatus, pre_from: preFrom, pre_to: preTo };
   DAY_FIELDS.forEach(f => { project[f] = raw[f]; });
@@ -485,7 +545,7 @@ function saveOverview(book, payload) {
   const own = ['project_title', 'client', 'deadline', 'phases', 'dub_weeks', 'edit_weeks', 'mix_weeks', ...DAY_FIELDS,
     'submissions', 'category', 'prod_status', 'pre_from', 'pre_to'];
   if (!prior) {
-    return { ok: true, created: true, title, renamed: title !== wanted ? { from: wanted, to: title } : null, project,
+    return { ok: true, created: true, clashes: submissionNotes(project, book.timeoff), title, renamed: title !== wanted ? { from: wanted, to: title } : null, project,
       needs: phasesNeeding(project, []),
       // Nothing here deletes a row, so undoing an add cancels it.
       revert: { title, fields: ['status'], values: { status: 'Cancelled' } },
@@ -531,6 +591,9 @@ function saveOverview(book, payload) {
     changed: what.join(', ') || 'details changed',
     moved: moved.length ? [...new Set(moved)] : null,
     over: moved.length ? overLimit(after, title) : [],
+    // Only what this save touched: correcting the client does not bring up old dates again.
+    clashes: (['deadline', 'submissions', 'pre_from', ...DAY_FIELDS].some(f => changed.includes(f)) ? submissionNotes(project, book.timeoff) : [])
+      .concat(moved.length ? leaveNotes(once, [project], book.timeoff) : []),
     needs: phasesNeeding(project, after),
     revert: { title, project: { ...prior, ...D.carry(prior) } },
     change: { supersede: [...new Set(supersede)], append: once, project, original_title: original, fields: own } };
@@ -577,7 +640,8 @@ function assignEngineers(book, payload) {
             needs.includes('Edit') ? ['editor_override'] : [], needs.includes('Mix') ? ['mixer_override'] : []) };
     }
   }
-  return { ...r, rows: mineAfter, people: [...new Set(mineAfter.map(b => b.engineer))] };
+  return { ...r, rows: mineAfter, clashes: leaveNotes(mineAfter.map(b => ({ project: title, phase: b.phase, engineer: b.engineer,
+    start_date: b.start, end_date: b.end })), [r.project], book.timeoff), people: [...new Set(mineAfter.map(b => b.engineer))] };
 }
 
 // The creative team of a project (Creative Leads). People to look up, never scheduled.
@@ -587,7 +651,7 @@ function setCreative(book, payload) {
   const project = (book.projects || []).find(x => x.project_title === title);
   if (!project) return { ok: false, errors: [`No project called "${title}". Refresh and try again.`] };
   const c = D.cleanCreative(p);
-  if (c.errors.length) return { ok: false, errors: c.errors };
+  if (c.errors.length) return { ok: false, errors: c.errors, at: c.at };
   const was = D.carry(project), values = {};
   // A page opened before scripts had due dates does not send them, so it cannot blank them.
   if (p.lyricist_due === undefined) c.value.scripts = was.scripts;
@@ -616,7 +680,7 @@ function setDeliverable(book, payload) {
   let item = null;
   if (p.item) {
     const c = D.cleanDeliverable(p.item);
-    if (c.error) return { ok: false, errors: [c.error] };
+    if (c.error) return { ok: false, errors: [c.error], at: { [c.error]: c.box } };
     item = c.item;
     if (list.some(x => id(x) === id(item))) return { ok: false, errors: ['That deliverable is already there.'] };
     list.push(item);
@@ -636,10 +700,14 @@ function setDeliverable(book, payload) {
 // never reads it when booking (Tara, 2026-12-15: nothing built here changes production).
 function setTimeOff(book, payload) {
   const t = D.cleanTimeOff((payload || {}).timeoff);
-  if (t.errors.length) return { ok: false, errors: t.errors, error: t.errors.join(' ') };
+  if (t.errors.length) return { ok: false, errors: t.errors, at: t.at, error: t.errors.join(' ') };
   const was = book.timeoff || [];
   if (JSON.stringify(was) === JSON.stringify(t.list)) return { ok: false, error: 'Nothing changed.' };
-  return { ok: true, count: t.list.length, revert: { timeoff: was },
+  // Leave added for someone already booked then. Only the leave this save added or changed.
+  const fresh = t.list.filter(x => !was.some(y => JSON.stringify(x) === JSON.stringify(y)));
+  const clashes = leaveClashes(live(book), book.projects, fresh)
+    .map(c => `${c.engineer}'s leave ${sayRange(c.from, c.to)} falls during ${PHASE_WORDS[c.phase] || c.phase} on ${c.project}.`);
+  return { ok: true, count: t.list.length, clashes, revert: { timeoff: was },
     change: { supersede: [], append: [], timeoff: t.list } };
 }
 

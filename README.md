@@ -222,6 +222,20 @@ A manual pick always wins, even if it double-books that person or breaks a rule.
 You'll get a warning saying exactly what it costs, and the booking is marked
 **pinned** so nothing moves it later.
 
+Opening the project again shows who you picked, and saving keeps them. A single week you
+dragged to someone else is not a pick: **Save & re-plot** plans it again, and says so.
+
+### Clashes
+
+These save as normal, and the message names them until you close it:
+
+- someone booked during their own leave (also shown beside their name when you choose)
+- a dubbing submission due before recording starts, or any submission before the project does
+- a submission due on a holiday
+- leave added over work that person already has
+
+The planner itself still ignores leave and holidays when it books.
+
 Automatic mixing prefers available **Advanced** mixers for ordinary work at either
 level. **Developing** mixers are the fallback for Developing-level projects, ahead
 of the overflow reserve; Advanced projects still require an Advanced mixer. Music

@@ -1267,3 +1267,13 @@ body:has(.pg) main{padding-bottom:0}
 @media (max-width:1100px){.bp-ced .wide{grid-column:1/-1}}
 @media (max-width:700px){.bp-sub .h,.bp-sub .sr{grid-template-columns:1fr 132px 36px; gap:6px}
   .bp-ced{grid-template-columns:1fr}.bp-ced .er{grid-template-columns:46px 14px 46px 1fr 36px}.bp-ced .er .dbox{grid-column:1/5}.bp-ced .er .bp-x{grid-column:5; grid-row:1}}
+/* a box that needs correcting, a question before typed work goes, clashes saved anyway (2026-12-23) */
+:is(.bp-dr,.bp-q,.bp-ced) :is(input[type=text],select).bad{border:2px solid var(--red-t); padding:5px 7px}
+.bp-fe{color:var(--red-t); font-size:12px; font-weight:700; margin-top:4px}
+.bp-ph .bp-fe{grid-column:1/-1; margin:-4px 0 0}.bp-sub .sr + .bp-fe,.bp-to + .bp-fe,.bp-ced .er + .bp-fe{margin:-4px 0 8px}
+.bp-ask{display:flex; align-items:center; gap:8px; width:100%}.bp-ask b{margin-right:auto; font-size:14px}
+.bp-ced .bp-ask{width:auto}.bp-ced .bp-ask b{margin-right:8px}
+.bp-dr footer [hidden],.bp-ced .ac [hidden]{display:none}
+.bp-toast.warn{align-items:flex-start}.bp-toast b{display:block; margin-top:4px}
+.bp-toast .tx{flex:none; padding:4px; line-height:0}
+.bp-t.wk th small{display:block; font-weight:400; font-size:11px; color:#D6D6D3; white-space:normal}.bp-t.wk td.hol{background:#ECECEA}

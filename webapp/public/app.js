@@ -1844,7 +1844,8 @@ function wireTitle(p) {
 
 function openForm(title) {
   const p = title ? BOOT.projects.find(x => x.title === title) : null;
-  const opts = sel => ['Auto', ...BOOT.engineers]
+  // A saved pick who has left the roster stays visible, so saving says so instead of quietly choosing again.
+  const opts = sel => ['Auto', ...BOOT.engineers, ...(sel && sel !== 'Auto' && !BOOT.engineers.includes(sel) ? [sel] : [])]
     .map(n => `<option${n === sel ? ' selected' : ''}>${esc(n)}</option>`).join('');
 
   $('formHost').innerHTML = `<div class="form${p ? ' editing' : ''}">
@@ -2031,7 +2032,7 @@ async function submitForm(p, dryRun) {
         `${esc(x.phase)}</td><td>${esc(x.engineer)}${continuesTag(r, x)}</td><td>${esc(x.start)}</td>` +
         `<td>${esc(x.end)}</td></tr>`).join('') + '</tbody></table>';
   }
-  if (r.warnings) h += `<div class="msg">${esc(r.warnings)}</div>`;
+  [r.warnings].concat(r.clashes).filter(Boolean).forEach(x => { h += `<div class="msg">${esc(x)}</div>`; });
   const note = [r.record_note, r.mix_note].filter(Boolean).join(' \u00b7 ');
   if (note) h += `<div class="muted">${esc(note)}</div>`;
   h += '</div>';

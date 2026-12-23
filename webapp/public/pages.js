@@ -19,7 +19,7 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const BP = { view: 'year', fit: false, from: null, month: null, hot: null, scroll: null,
-  past: false, open: null, draft: null, errs: [], wd: 'week', week: null, allQueue: false };
+  past: false, open: null, draft: null, base: '', rows: {}, errs: null, wd: 'week', week: null, allQueue: false };
 
 // ---- what a project looks like to these pages
 const bpToday = () => BOOT.today;
@@ -73,18 +73,50 @@ function wireNav() {
 
 // ---- a short message with somewhere to go next
 let BP_TOAST = null;
-function toast(text, links) {
+// `notes` are clashes the planner saved anyway: they stay up until someone closes them.
+function toast(text, links, notes) {
   let el = $('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   clearTimeout(BP_TOAST);
-  el.innerHTML = `<div class="bp-toast"><span>${esc(text)}</span>${(links || []).map((l, i) => `<button type="button" data-i="${i}">${esc(l[0])}</button>`).join('')}</div>`;
-  el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { el.innerHTML = ''; links[+b.dataset.i][1](); }));
-  BP_TOAST = setTimeout(() => { el.innerHTML = ''; }, 9000);
+  const warn = (notes || []).length;
+  el.innerHTML = `<div class="bp-toast${warn ? ' warn' : ''}"><span>${esc(text)}${(notes || []).map(n => `<b>${esc(n)}</b>`).join('')}</span>${(links || []).map((l, i) => `<button type="button" data-i="${i}">${esc(l[0])}</button>`).join('')}${warn ? `<button type="button" class="tx" aria-label="Close">${BP_X}</button>` : ''}</div>`;
+  el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { el.innerHTML = ''; if (b.dataset.i) links[+b.dataset.i][1](); }));
+  if (!warn) BP_TOAST = setTimeout(() => { el.innerHTML = ''; }, 9000);
 }
 function took(r) {
   if (r.boot) BOOT = r.boot;
   if (r.schedule) SCHED = r.schedule;
   ANALYSIS = null; REPORT = null; HISTORY = null; OPENED = null;
+}
+// Puts each error beside the box it is about, marks the box, and moves to the first. `find` turns
+// the server's name for a box into the box; what has no box is listed at the bottom.
+function showErrors(root, r, find) {
+  clearErrors(root);
+  const rest = [], hit = [];
+  errorList(r).forEach(text => {
+    const key = r.at && r.at[text], el = key && find(key);
+    if (!el) { rest.push(text); return; }
+    const row = el.closest('.sr,.bp-to,.er,.e1,.f') || el, id = 'err' + hit.length;
+    let after = row;
+    // The phase rows are one grid of three columns: the message goes under the whole row.
+    const grid = el.closest('.bp-ph');
+    if (grid) { const kids = [...grid.children].filter(x => !x.classList.contains('bp-fe')), i = kids.indexOf(el.closest('.dbox')); after = kids[i - i % 3 + 2]; }
+    while (after.nextElementSibling && after.nextElementSibling.classList.contains('bp-fe')) after = after.nextElementSibling;
+    if (row.classList.contains('f')) row.insertAdjacentHTML('beforeend', `<div class="bp-fe" id="${id}">${esc(text)}</div>`);
+    else after.insertAdjacentHTML('afterend', `<div class="bp-fe" id="${id}">${esc(text)}</div>`);
+    el.classList.add('bad'); el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', id);
+    hit.push(el);
+    // Gone as soon as the box is corrected.
+    el.addEventListener('input', () => { el.classList.remove('bad'); el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); const m = root.querySelector('#' + id); if (m) m.remove(); }, { once: true });
+  });
+  root.querySelector('.bp-errs').innerHTML = rest.map(x => `<div>${esc(x)}</div>`).join('');
+  const first = hit.sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)[0];
+  if (first) first.focus(); else root.querySelector('.bp-errs').scrollIntoView({ block: 'nearest' });
+}
+function clearErrors(root) {
+  root.querySelectorAll('.bp-fe').forEach(x => x.remove());
+  root.querySelectorAll('[aria-invalid]').forEach(x => { x.classList.remove('bad'); x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
+  root.querySelector('.bp-errs').innerHTML = '';
 }
 const errorList = r => (r.errors && r.errors.length ? r.errors : [r.error || 'That did not save. Try again.']);
 
@@ -274,7 +306,8 @@ function bpFlash() {
 }
 
 // ---- the side panel every form on these pages opens in
-function panel(title, body, foot, onSubmit) {
+// `find` names its boxes for showErrors. Typed work is never dropped without asking.
+function panel(title, body, foot, onSubmit, find) {
   closeCal();
   document.querySelectorAll('dialog.bp-dr').forEach(d => d.remove());
   const d = document.createElement('dialog');
@@ -283,36 +316,53 @@ function panel(title, body, foot, onSubmit) {
   d.innerHTML = `<form method="dialog" novalidate><header><h2>${esc(title)}</h2><button type="button" class="bp-x" data-close aria-label="Close">${BP_X}</button></header>` +
     `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>Cancel</button></footer></form>`;
   document.body.appendChild(d);
-  d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close()));
-  d.addEventListener('cancel', e => { if (CAL) { e.preventDefault(); closeCal(); } });
-  d.addEventListener('mousedown', e => { if (e.target === d) d.close(); });
+  const state = () => JSON.stringify([...d.querySelectorAll('.bd input,.bd select')].map(x => x.value));
+  let was = '';
+  const leave = () => { if (state() === was) d.close(); else askDiscard(d.querySelector('footer'), () => d.close()); };
+  d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', leave));
+  // Escape on the key itself: a browser lets a page hold back the dialog's own cancel only once.
+  d.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); leave(); } });
+  d.addEventListener('cancel', e => { e.preventDefault(); if (CAL) closeCal(); });
+  d.addEventListener('mousedown', e => { if (e.target === d && state() === was) d.close(); });
   d.addEventListener('close', () => { if (CAL) closeCal(); d.remove(); });
   d.querySelector('form').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = d.querySelector('footer .primary'), was = btn.textContent;
     btn.disabled = true; btn.textContent = 'Saving\u2026';
     let errs;
-    try { errs = await onSubmit(d); } catch (x) { errs = ['That did not save. Check the connection and try again.']; }
+    try { errs = await onSubmit(d); } catch (x) { errs = { errors: ['That did not save. Check the connection and try again.'] }; }
     if (!errs) { d.close(); return; }
     btn.disabled = false; btn.textContent = was;
-    d.querySelector('.bp-errs').innerHTML = errs.map(x => `<div>${esc(x)}</div>`).join('');
-    d.querySelector('.bp-errs').scrollIntoView({ block: 'nearest' });
+    showErrors(d, errs, find || (() => null));
   });
   wireBoxes(d);
   d.showModal();
+  was = state();
   return d;
+}
+// The buttons under a form become the question, so nothing opens on top of what was typed.
+function askDiscard(bar, go) {
+  if (bar.querySelector('.bp-ask')) { bar.querySelector('.bp-ask button').focus(); return; }
+  const kept = [...bar.children].filter(x => !x.classList.contains('bp-errs'));
+  kept.forEach(x => { x.hidden = true; });
+  bar.insertAdjacentHTML('afterbegin', '<div class="bp-ask" role="alertdialog" aria-label="Discard changes?"><b>Discard changes?</b><button type="button" class="btn">Keep editing</button><button type="button" class="btn primary">Discard</button></div>');
+  const ask = bar.querySelector('.bp-ask'), [keep, drop] = ask.querySelectorAll('button');
+  keep.addEventListener('click', () => { ask.remove(); kept.forEach(x => { x.hidden = false; }); });
+  drop.addEventListener('click', go);
+  keep.focus();
 }
 function wireBoxes(root) {
   root.querySelectorAll('.dbox input').forEach(el => el.addEventListener('blur', () => {
     const t = parseDay(el.value);
-    el.classList.toggle('bad', t != null && Number.isNaN(t));
+    // A real date can still be the wrong one: what the last save said stays marked until it changes.
+    el.classList.toggle('bad', (t != null && Number.isNaN(t)) || el.hasAttribute('aria-invalid'));
     if (t != null && !Number.isNaN(t)) el.value = dayLabel(t);
   }));
   root.querySelectorAll('.dbox .cal').forEach(btn => btn.addEventListener('click', ev => {
     ev.stopPropagation();
     const box = root.querySelector('#' + btn.dataset.for);
     if (CAL && CAL.box === box) return closeCal();
-    openCal(box, btn.parentNode, () => box.classList.remove('bad'));
+    openCal(box, btn.parentNode, () => { box.classList.remove('bad'); box.dispatchEvent(new Event('input', { bubbles: true })); });
   }));
 }
 // What the server is sent for a date box: the ISO day, blank, or the text itself so it is refused.
@@ -324,6 +374,7 @@ let SUBN = 0;
 const subRow = s => { const i = SUBN++; return `<div class="sr"><input type="text" list="c_subs" aria-label="What is due" value="${esc(s.name)}" placeholder="e.g. Dubbing" autocomplete="off">${dateBox('c_s' + i, 'Due date', s.date, 'e.g. 20 Jan')}<button type="button" class="bp-x" aria-label="Remove">${BP_X}</button></div>`; };
 function projectForm(title) {
   const p = title ? bpFind(title) : null, L = BOOT.lists;
+  let sent = [];
   const opt = (list, cur, blank) => `<option value="">${blank}</option>` + list.filter(Boolean).map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const body = `<div class="f"><label for="c_title">Project name</label><input type="text" id="c_title" value="${p ? esc(p.title) : ''}" autocomplete="off"></div>` +
     `<div class="g2"><div class="f"><label for="c_client">Client</label><input type="text" id="c_client" list="c_clients" value="${p ? esc(p.client) : ''}" autocomplete="off"><datalist id="c_clients">${(BOOT.clients || []).map(c => `<option>${esc(c)}</option>`).join('')}</datalist></div>` +
@@ -337,10 +388,12 @@ function projectForm(title) {
   const d = panel(p ? 'Edit project' : 'Add project', body, `<button class="btn primary">${p ? 'Save' : 'Add project'}</button>`, async () => {
     const v = { original_title: p ? p.title : '', title: $('c_title').value.trim(), client: $('c_client').value.trim(),
       category: $('c_cat').value.trim(), prod_status: $('c_status').value,
-      submissions: [...d.querySelectorAll('.sr')].map(r => { const [n, w] = r.querySelectorAll('input'); return { name: n.value.trim(), date: boxDay(w.id) }; }).filter(s => s.name || s.date) };
+      submissions: [] };
+    sent = [...d.querySelectorAll('.sr')].filter(r => [...r.querySelectorAll('input')].some(x => x.value.trim()));
+    v.submissions = sent.map(r => { const [n, w] = r.querySelectorAll('input'); return { name: n.value.trim(), date: boxDay(w.id) }; });
     BP_PH.forEach(([k]) => { v[k + '_from'] = boxDay('c_' + k + '_from'); v[k + '_to'] = boxDay('c_' + k + '_to'); });
     const r = await post('/api/save-overview', v);
-    if (!r.ok) return errorList(r);
+    if (!r.ok) return r;
     took(r);
     BP.hot = r.title;
     const due = r.project.deadline;
@@ -350,10 +403,15 @@ function projectForm(title) {
     paint();
     const named = r.renamed ? ` as \u201c${r.title}\u201d, because that name is taken` : '';
     const team = ['Technical Team', () => { BP.hot = r.title; BP.allQueue = true; goTo('schedule'); }];
-    if (r.created) toast(`Added to every page${named}.`, (r.needs.length ? [['Assign engineers', team[1]]] : []).concat([['Assign creative team', () => openCreative(r.title)]]));
-    else if (r.over && r.over.length) toast(`${r.moved.join(', ')} moved with the dates. Now over ${BOOT.limit} projects at once: ${r.over.map(o => `${o.engineer}, week of ${bpDm(o.week)}`).join('; ')}.`, [team]);
-    else toast(r.moved ? `Saved. ${r.moved.join(', ')} moved with the dates.` : `Saved${named}.`, r.needs.length && r.moved ? [['Assign engineers', team[1]]] : []);
+    if (r.created) toast(`Added to every page${named}.`, (r.needs.length ? [['Assign engineers', team[1]]] : []).concat([['Assign creative team', () => openCreative(r.title)]]), r.clashes);
+    else if (r.over && r.over.length) toast(`${r.moved.join(', ')} moved with the dates.`, [team], r.over.map(o => `${o.engineer} is now over ${BOOT.limit} projects at once, week of ${bpDm(o.week)}.`).concat(r.clashes || []));
+    else toast(r.moved ? `Saved. ${r.moved.join(', ')} moved with the dates.` : `Saved${named}.`, r.needs.length && r.moved ? [['Assign engineers', team[1]]] : [], r.clashes);
     return null;
+  }, key => {
+    const [k, i, part] = key.split('.');
+    // A row left blank is not sent, so the server's count skips it.
+    if (k === 'sub') { const row = (sent[i] || d.querySelector('.sr')); return row && row.querySelectorAll('input')[part === 'date' ? 1 : 0]; }
+    return $('c_' + k);
   });
   const lone = () => d.querySelector('#c_rows').classList.toggle('one', d.querySelectorAll('.sr').length === 1);
   d.querySelector('#c_more').addEventListener('click', () => { $('c_rows').insertAdjacentHTML('beforeend', subRow({ name: '', date: '' })); const el = $('c_rows').lastElementChild; wireBoxes(el); lone(); el.querySelector('input').focus(); });
@@ -379,9 +437,12 @@ function timeOffForm() {
         return { type, who: type === 'Leave' ? name : '', note: type === 'Leave' ? was.note || '' : name, from: boxDay(a.id), to: boxDay(b.id) };
       });
       const r = await post('/api/set-timeoff', { timeoff: rows });
-      if (!r.ok) return errorList(r);
-      took(r); paint(); toast('Leave and holidays saved.');
+      if (!r.ok) return r;
+      took(r); paint(); toast('Leave and holidays saved.', [], r.clashes);
       return null;
+    }, key => {
+      const [, i, part] = key.split('.'), row = d.querySelectorAll('.bp-to')[i];
+      return row && (part === 'type' ? row.querySelector('select') : part === 'who' ? row.querySelector('.nm') : row.querySelectorAll('.dbox input')[part === 'from' ? 0 : 1]);
     });
   // A leave's note, typed in the sheet, survives a save here.
   d.querySelectorAll('.bp-to').forEach((r, i) => { r._was = list[i]; });
@@ -391,6 +452,9 @@ function timeOffForm() {
 
 // ---------------------------------------------------------------- Technical Team: needs engineers
 
+// " · leave 25–29 Jan" beside someone who is away during those days.
+const leaveIn = (who, d) => (BOOT.timeoff || []).filter(t => t.type === 'Leave' && d.from && t.who.trim().toLowerCase() === who.toLowerCase() && t.from <= d.to && t.to >= d.from)
+  .map(t => ` \u00b7 leave ${bpRange(t.from, t.to)}`).join('');
 function teamQueue() {
   if (READONLY) return '';
   const all = bpWaiting();
@@ -402,7 +466,7 @@ function teamQueue() {
     picks.map(([ph, k, label]) => {
       const d = bpDates(p, k), when = d.from ? bpRange(d.from, d.to) : '';
       if (!p.needs.includes(ph)) { const who = bpWho(p, ph).join(' + '); return `<div class="f"><label>${who ? label : ''}</label><div class="have">${esc(who)}</div></div>`; }
-      return `<div class="f"><label for="q${i}${k}"><i class="bp-${k}"></i>${label}, ${when}</label><select id="q${i}${k}" data-k="${k}"><option>Auto</option>${BOOT.engineers.map(e => `<option>${esc(e)}</option>`).join('')}</select></div>`;
+      return `<div class="f"><label for="q${i}${k}"><i class="bp-${k}"></i>${label}, ${when}</label><select id="q${i}${k}" data-k="${k}"><option>Auto</option>${BOOT.engineers.map(e => `<option value="${esc(e)}">${esc(e + leaveIn(e, d))}</option>`).join('')}</select></div>`;
     }).join('') +
     `<div class="fl"><label><input type="checkbox" data-f="music"${p.music ? ' checked' : ''}> Music</label><label><input type="checkbox" data-f="special"${p.special ? ' checked' : ''}> Special</label><label><input type="checkbox" data-f="atmos"${p.atmos ? ' checked' : ''}> Atmos</label></div>` +
     `<div class="ac"><button class="btn small primary">Assign</button><button type="button" class="bp-add" data-more="${esc(p.title)}">More options</button></div><div class="bp-errs" role="alert"></div></form>`).join('') +
@@ -420,7 +484,7 @@ function wireTeamQueue() {
     if (!r.ok) { b.disabled = false; b.textContent = 'Assign'; f.querySelector('.bp-errs').innerHTML = errorList(r).map(x => `<div>${esc(x)}</div>`).join(''); return; }
     took(r); paint();
     toast(`${r.title}: ${r.rows.map(x => `${{ Dub: 'recording', Edit: 'editing', Mix: 'mixing' }[x.phase] || x.phase} ${x.engineer}`).join(', ')}.${r.warnings ? ' ' + r.warnings : ''}`,
-      [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]]);
+      [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]], r.clashes);
   }));
   document.querySelectorAll('.bp-q [data-more]').forEach(b => b.addEventListener('click', () => { goTo('projects'); openForm(b.dataset.more); }));
   if ($('qAll')) $('qAll').addEventListener('click', () => { BP.allQueue = true; paint(); });
@@ -429,10 +493,26 @@ function wireTeamQueue() {
 
 // ---------------------------------------------------------------- Creative Leads
 
+// What the form would save, so an open one can tell whether anything was typed in it.
+const teamState = c => JSON.stringify([c.director, String(c.episodes || ''), c.vocal_director, c.lyricist, c.lyricist_due || '',
+  ...['dub_linguist', 'sub_linguist'].map(k => c[k].filter(x => x.name || x.due).map(x => [String(x.from || ''), String(x.to || ''), x.name || '', x.due || '']))]);
+const teamDirty = () => !!(BP.open && BP.draft && bpFind(BP.open) && teamState(BP.draft) !== BP.base);
+// Leaving a creative team with something typed in it asks first, on that form.
+function leaveCreative(go) {
+  if (!teamDirty()) { go(); return; }
+  if (VIEW !== 'creative' || !$('clForm')) goTo('creative');
+  $('clForm').scrollIntoView({ block: 'nearest' });
+  askDiscard($('clForm').querySelector('.ac'), () => { BP.open = null; BP.draft = null; go(); });
+}
 function openCreative(title) {
+  if (BP.open === title && teamDirty()) { goTo('creative'); return; }     // still being typed: back to it
+  leaveCreative(() => startCreative(title));
+}
+function startCreative(title) {
   const p = bpFind(title);
-  BP.open = title; BP.errs = [];
+  BP.open = title; BP.errs = null; BP.rows = {};
   BP.draft = JSON.parse(JSON.stringify({ director: p.director, episodes: p.episodes, vocal_director: p.vocal_director, lyricist: p.lyricist, lyricist_due: p.lyricist_due || '', dub_linguist: p.dub_linguist, sub_linguist: p.sub_linguist }));
+  BP.base = teamState(BP.draft);
   if (!bpCurrent(p)) BP.past = true;
   BP.hot = title;
   goTo('creative');
@@ -480,12 +560,12 @@ function creativeForm() {
         : `<div class="e1"><input type="text" aria-label="${label}" data-l="${k}.0.name" value="${esc(l.map(x => x.name).join(', '))}" autocomplete="off">${due(k + '.0', (l[0] || {}).due, label)}</div>`) + '</div>';
   };
   return `<form class="bp-ced" id="clForm">${text('director', 'Director / Project Lead')}${text('episodes', 'Number of episodes', ' inputmode="numeric"')}${text('vocal_director', 'Vocal Director')}<div class="f"><label for="q_lyricist">Lyricist, script due</label><div class="e1"><input type="text" id="q_lyricist" data-c="lyricist" value="${esc(c.lyricist)}" autocomplete="off">${due('lyricist', c.lyricist_due, 'Lyrics')}</div></div>` +
-    `${ling('dub_linguist', 'Dub Linguist')}${ling('sub_linguist', 'Sub Linguist')}<div class="ac"><button class="btn small primary">Save</button><button type="button" class="btn small" data-cl="${esc(BP.open)}">Cancel</button><div class="bp-errs" role="alert">${BP.errs.map(x => `<div>${esc(x)}</div>`).join('')}</div></div></form>`;
+    `${ling('dub_linguist', 'Dub Linguist')}${ling('sub_linguist', 'Sub Linguist')}<div class="ac"><button class="btn small primary">Save</button><button type="button" class="btn small" data-cl="${esc(BP.open)}">Cancel</button><div class="bp-errs" role="alert"></div></div></form>`;
 }
 function wireCreative() {
   if ($('bpPast')) $('bpPast').addEventListener('click', () => { BP.past = !BP.past; paint(); });
   document.querySelectorAll('#view [data-cl]').forEach(b => b.addEventListener('click', () => {
-    if (BP.open === b.dataset.cl) { BP.open = null; paint(); } else openCreative(b.dataset.cl);
+    if (BP.open === b.dataset.cl) leaveCreative(() => { BP.open = null; paint(); }); else openCreative(b.dataset.cl);
   }));
   const f = $('clForm');
   if (f) {
@@ -494,9 +574,15 @@ function wireCreative() {
     const syncDue = () => f.querySelectorAll('[data-due]').forEach(el => { const [k, i] = el.dataset.due.split('.'), v = boxDay(el.id); if (i === undefined) c.lyricist_due = v; else if (c[k][i] || v) (c[k][i] = c[k][i] || { name: '' }).due = v; });
     f.addEventListener('input', e => {
       const t = e.target;
+      if (t.dataset.due) { syncDue(); return; }
       if (t.dataset.c) c[t.dataset.c] = t.value;
       if (t.dataset.l) { const [k, i, key] = t.dataset.l.split('.'); (c[k][i] = c[k][i] || { name: '' })[key] = t.value; if (c[k][0].from === undefined) c[k].length = 1; }
     });
+    if (BP.errs) {
+      const r = BP.errs; BP.errs = null;
+      showErrors(f, r, key => key === 'episodes' ? $('q_episodes') : key === 'lyricist_due' ? f.querySelector('[data-due="lyricist"]')
+        : f.querySelector(key.endsWith('.due') ? `[data-due="${key.slice(0, -4)}"]` : `[data-l="${key}"]`));
+    }
     f.addEventListener('click', e => {
       const per = e.target.closest('[data-per]'), more = e.target.closest('[data-more]'), rm = e.target.closest('[data-rm]');
       if (!per && !more && !rm) return;
@@ -504,7 +590,12 @@ function wireCreative() {
       const eps = parseInt(c.episodes, 10) || 1;
       if (per) {
         const k = per.dataset.per, name = (c[k][0] || {}).name || '', due = (c[k][0] || {}).due || '';
-        c[k] = per.dataset.v === '1' ? (c[k][0] && c[k][0].from !== undefined ? c[k] : [{ from: 1, to: eps, name, due }]) : [{ name, due }];
+        const per1 = c[k][0] && c[k][0].from !== undefined;
+        if (per.dataset.v === '1') {
+          // Back to the episodes as they were, with whatever the one box now says on the first.
+          const kept = BP.rows[k];
+          if (!per1) c[k] = kept ? [{ ...kept[0], name, due }, ...kept.slice(1)] : [{ from: 1, to: eps, name, due }];
+        } else if (per1) { BP.rows[k] = c[k]; c[k] = [{ name, due }]; }
       } else if (more) {
         const l = c[more.dataset.more], s = (parseInt((l[l.length - 1] || {}).to, 10) || 0) + 1;
         l.push({ from: s, to: Math.max(s, eps), name: '' });
@@ -519,8 +610,8 @@ function wireCreative() {
       const b = f.querySelector('.primary'); b.disabled = true; b.textContent = 'Saving\u2026';
       let r;
       try { r = await post('/api/set-creative', { title: BP.open, ...c }); } catch (x) { r = { ok: false }; }
-      if (!r.ok) { BP.errs = errorList(r); paint(); return; }
-      took(r); BP.open = null; BP.errs = []; BP.hot = r.title; paint();
+      if (!r.ok) { BP.errs = r; paint(); return; }
+      took(r); BP.open = null; BP.draft = null; BP.errs = null; BP.hot = r.title; paint();
       const due = scriptDue(bpFind(r.title)), next = due.find(x => x.date >= bpToday()) || due[0];
       toast(`${r.title}: creative team saved.`, (next ? [['Weekly Due Dates', () => { BP.hot = r.title; BP.wd = 'week'; BP.week = bpMon(bpT(next.date)); goTo('weekly'); }]] : [])
         .concat(r.creative.director ? [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]] : []));
@@ -534,6 +625,8 @@ function wireCreative() {
 // The due dates every project brings with it, from its own dates.
 const ownDue = p => BP_PH.slice(1).map(([k, label]) => ({ k, date: bpDates(p, k).to, name: label + ' ends' })).filter(x => x.date)
   .concat(bpSubs(p).map(s => ({ k: 'due', date: s.date, name: esc(subName(s)) + ' due' })));
+
+const holiday = d => (BOOT.timeoff || []).filter(t => t.type === 'Holiday' && t.from <= d && d <= t.to).map(t => t.note || 'Holiday').join(', ');
 
 function renderWeekly() {
   const seg = (v, t) => `<button class="btn small${BP.wd === v ? ' on' : ''}" data-wd="${v}" aria-pressed="${BP.wd === v}">${t}</button>`;
@@ -560,8 +653,8 @@ function renderWeekly() {
   const inWeek = d => d >= ds[0] && d <= ds[6];
   const rows = BOOT.projects.filter(p => p.status !== 'Cancelled' && ownDue(p).concat(scriptDue(p), p.deliverables).some(x => inWeek(x.date))).sort(byDue);
   if (!rows.length) return h + '<div class="bp-none box">Nothing due this week</div>';
-  return h + `<div class="bp-tw"><table class="bp-t wk"><thead><tr><th>Project</th>${ds.map((d, i) => `<th class="${d === bpToday() ? 'now' : ''}">${DAY_NAMES[i]} ${bpDm(d)}</th>`).join('')}</tr></thead><tbody>` +
-    rows.map(p => `<tr data-row="${esc(p.title)}"><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td>${ds.map((d, i) => `<td class="${i > 4 ? 'we' : ''}">` +
+  return h + `<div class="bp-tw"><table class="bp-t wk"><thead><tr><th>Project</th>${ds.map((d, i) => `<th class="${d === bpToday() ? 'now' : ''}">${DAY_NAMES[i]} ${bpDm(d)}${holiday(d) ? `<small>${esc(holiday(d))}</small>` : ''}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map(p => `<tr data-row="${esc(p.title)}"><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td>${ds.map((d, i) => `<td class="${holiday(d) ? 'hol' : i > 4 ? 'we' : ''}">` +
       ownDue(p).filter(x => x.date === d).map(x => `<div class="dv bp-${x.k}">${x.name}</div>`).join('') + scriptDue(p).filter(x => x.date === d).map(x => scr(p, x)).join('') + p.deliverables.filter(x => x.date === d).map(x => item(p, x)).join('') +
       (READONLY ? '' : `<button type="button" class="plus" data-new="${esc(p.title)}" data-d="${d}" aria-label="Add a deliverable for ${esc(p.title)}, ${bpDm(d)}">+ Add</button>`) + '</td>').join('')}</tr>`).join('') + '</tbody></table></div>';
 }
@@ -580,7 +673,7 @@ function deliverableForm(title, was, date) {
   const projects = BOOT.projects.filter(p => p.title === title || bpCurrent(p)).sort(byDue), x = was || { name: '', date: date || '', note: '' };
   const send = async item => {
     const r = await post('/api/set-deliverable', { title: $('d_p').value, was: was || null, item });
-    if (!r.ok) return errorList(r);
+    if (!r.ok) return r;
     took(r);
     BP.hot = r.title;
     if (item && BP.wd === 'week') BP.week = bpMon(bpT(r.item.date));
@@ -592,10 +685,11 @@ function deliverableForm(title, was, date) {
     `<div class="f"><label for="d_n">Deliverable</label><input type="text" id="d_n" list="d_l" value="${esc(x.name)}" autocomplete="off"><datalist id="d_l">${BOOT.lists.deliverables.map(o => `<option>${esc(o)}</option>`).join('')}</datalist></div>` +
     `<div class="g2"><div class="f"><label for="d_d">Due date</label>${dateBox('d_d', 'Due date', x.date, 'e.g. 20 Jan')}</div><div class="f"><label for="d_t">Note</label><input type="text" id="d_t" value="${esc(x.note)}" placeholder="e.g. Eps 1\u20134" autocomplete="off"></div></div>`,
     `<button class="btn primary">${was ? 'Save' : 'Add'}</button>${was ? '<button type="button" class="btn" id="d_rm">Remove</button>' : ''}`,
-    async () => $('d_p').value ? send({ name: $('d_n').value, date: boxDay('d_d'), note: $('d_t').value }) : ['Choose the project.']);
+    async () => $('d_p').value ? send({ name: $('d_n').value, date: boxDay('d_d'), note: $('d_t').value }) : { errors: ['Choose the project.'], at: { 'Choose the project.': 'project' } },
+    key => $({ name: 'd_n', date: 'd_d', project: 'd_p' }[key]));
   $(title ? 'd_n' : 'd_p').focus();
   if (was) $('d_rm').addEventListener('click', async () => {
     const errs = await send(null);
-    if (errs) d.querySelector('.bp-errs').innerHTML = errs.map(e => `<div>${esc(e)}</div>`).join(''); else { d.close(); toast(`${was.name} removed.`); }
+    if (errs) showErrors(d, errs, () => null); else { d.close(); toast(`${was.name} removed.`); }
   });
 }
