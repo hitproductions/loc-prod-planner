@@ -38,8 +38,8 @@ const pick = (v, list) => list.find(x => x.toLowerCase() === String(v == null ? 
 const byDate = (a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name);
 function cleanDeliverable(x) {
   const name = tidy(x && x.name, NOTE_MAX), date = String((x && x.date) || '').trim();
-  if (!name) return { error: 'Name the deliverable.' };
-  if (!isoOk(date)) return { error: 'The due date is missing or not a real date.' };
+  if (!name) return { error: 'Name the deliverable.', box: 'name' };
+  if (!isoOk(date)) return { error: 'The due date is missing or not a real date.', box: 'date' };
   return { item: { date, name, note: tidy(x.note, NOTE_MAX) } };
 }
 const serializeDeliverables = list => (list || [])
@@ -55,20 +55,24 @@ function parseDeliverables(text) {
 // ---- submissions: { date, name }. A project can hand in more than once (dubbing in two batches,
 // subtitles on another day). The last one is the project's Deadline, the only date the engine
 // reads; a project with one unnamed date keeps just the Deadline.
+// `at` says which box an error is about (the error's own text -> the box), for the page to mark.
 function cleanSubmissions(input) {
-  const errors = [], list = [];
-  (Array.isArray(input) ? input : []).forEach(x => {
+  const errors = [], list = [], at = {};
+  const bad = (msg, box) => { errors.push(msg); at[msg] = at[msg] || box; };
+  (Array.isArray(input) ? input : []).forEach((x, i) => {
     const name = tidy(x && x.name, NOTE_MAX), date = String((x && x.date) || '').trim();
     if (!name && !date) return;
-    if (!isoOk(date)) { errors.push(`${name || 'Submission'}: the due date is missing or not a real date.`); return; }
-    if (list.some(y => y.date === date && y.name.toLowerCase() === name.toLowerCase())) { errors.push(`${name || 'Submission'} is there twice on the same day.`); return; }
-    list.push({ date, name });
+    if (!isoOk(date)) { bad(`${name || 'Submission'}: the due date is missing or not a real date.`, `sub.${i}.date`); return; }
+    if (list.some(y => y.date === date && y.name.toLowerCase() === name.toLowerCase())) { bad(`${name || 'Submission'} is there twice on the same day.`, `sub.${i}.name`); return; }
+    list.push({ date, name, i });
   });
-  if (!list.length && !errors.length) errors.push('Add the submission date.');
-  if (list.length > 1 && list.some(x => !x.name)) errors.push('Say what is due on each submission date.');
+  if (!list.length && !errors.length) bad('Add the submission date.', 'sub.0.date');
+  const unnamed = list.find(x => !x.name);
+  if (list.length > 1 && unnamed) bad('Say what is due on each submission date.', `sub.${unnamed.i}.name`);
+  list.forEach(x => { delete x.i; });
   if (list.length > MAX_SUBMISSIONS) errors.push(`At most ${MAX_SUBMISSIONS} submission dates.`);
   list.sort(byDate);
-  return { list, errors };
+  return { list, errors, at };
 }
 const serializeSubmissions = list => (list || []).map(x => x.name ? `${x.date} | ${x.name}` : x.date).join('\n');
 function parseSubmissions(text) {
@@ -92,26 +96,27 @@ function moveDeadline(p, to) {
 }
 
 // ---- linguists: [{ name }] for one person, or [{ from, to, name }] per episode
-function cleanLinguists(input, label, episodes) {
-  const errors = [], list = [];
-  (Array.isArray(input) ? input : []).forEach(x => {
+function cleanLinguists(input, label, episodes, box) {
+  const errors = [], list = [], at = {};
+  const bad = (msg, part, i) => { errors.push(msg); at[msg] = `${box}.${i}.${part}`; };
+  (Array.isArray(input) ? input : []).forEach((x, i) => {
     const name = tidy(x && x.name, NAME_MAX), due = String((x && x.due) || '').trim();
     if (!name && !due) return;
     const who = name || 'the script';
-    if (due && !isoOk(due)) { errors.push(`${label}: the due date for ${who} is not a real date.`); return; }
+    if (due && !isoOk(due)) { bad(`${label}: the due date for ${who} is not a real date.`, 'due', i); return; }
     const dated = due ? { due } : {};
     if (x.from == null && x.to == null) { list.push({ name, ...dated }); return; }
     const from = Number(x.from), to = x.to == null || x.to === '' ? from : Number(x.to);
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > MAX_EPISODE) {
-      errors.push(`${label}: ${who} needs whole episode numbers.`); return;
+      bad(`${label}: ${who} needs whole episode numbers.`, 'from', i); return;
     }
-    if (to < from) { errors.push(`${label}: ${who}'s episodes end before they start.`); return; }
-    if (episodes && to > episodes) { errors.push(`${label}: ${who} goes to episode ${to}, but there are ${episodes}.`); return; }
+    if (to < from) { bad(`${label}: ${who}'s episodes end before they start.`, 'to', i); return; }
+    if (episodes && to > episodes) { bad(`${label}: ${who} goes to episode ${to}, but there are ${episodes}.`, 'to', i); return; }
     list.push({ from, to, name, ...dated });
   });
   if (list.length > MAX_LINGUISTS) errors.push(`${label}: at most ${MAX_LINGUISTS} lines.`);
   list.sort((a, b) => (a.from || 0) - (b.from || 0) || (a.to || 0) - (b.to || 0));
-  return { list, errors };
+  return { list, errors, at };
 }
 const serializeLinguists = list => (list || [])
   .map(x => x.from ? `${x.from === x.to ? x.from : x.from + '-' + x.to}: ${x.name}` : x.name).join('\n');
@@ -158,41 +163,42 @@ function withDue(p) {
 
 // ---- the creative team as one form
 function cleanCreative(p) {
-  const errors = [];
+  const errors = [], at = {};
+  const bad = (msg, box) => { errors.push(msg); at[msg] = box; };
   const raw = String(p.episodes == null ? '' : p.episodes).trim();
   const episodes = raw === '' ? 0 : Number(raw);
-  if (!Number.isInteger(episodes) || episodes < 0 || episodes > MAX_EPISODE) errors.push('Number of episodes must be a whole number.');
-  const dub = cleanLinguists(p.dub_linguist, 'Dub Linguist', episodes), sub = cleanLinguists(p.sub_linguist, 'Sub Linguist', episodes);
+  if (!Number.isInteger(episodes) || episodes < 0 || episodes > MAX_EPISODE) bad('Number of episodes must be a whole number.', 'episodes');
+  const dub = cleanLinguists(p.dub_linguist, 'Dub Linguist', episodes, 'dub_linguist'), sub = cleanLinguists(p.sub_linguist, 'Sub Linguist', episodes, 'sub_linguist');
   const lyricist = tidy(p.lyricist, NAME_MAX), lyDue = String(p.lyricist_due || '').trim();
-  if (lyDue && !isoOk(lyDue)) errors.push('Lyricist: the due date is not a real date.');
+  if (lyDue && !isoOk(lyDue)) bad('Lyricist: the due date is not a real date.', 'lyricist_due');
   const scripts = [['dub_linguist', dub.list], ['sub_linguist', sub.list]]
     .flatMap(([role, list]) => list.filter(x => x.due).map(({ due, ...x }) => ({ date: due, role, ...x })))
     .concat(lyDue ? [{ date: lyDue, role: 'lyricist', name: lyricist }] : []).sort(byScript);
   const people = list => list.filter(x => x.name).map(({ due, ...x }) => x);
-  return { errors: errors.concat(dub.errors, sub.errors),
+  return { errors: errors.concat(dub.errors, sub.errors), at: { ...at, ...dub.at, ...sub.at },
     value: { director: tidy(p.director, NAME_MAX), episodes: episodes || '', dub_linguist: people(dub.list), sub_linguist: people(sub.list),
       vocal_director: tidy(p.vocal_director, NAME_MAX), lyricist, scripts } };
 }
 
 // ---- leave and holidays: { type: Leave|Holiday, who, from, to, note }. A holiday has no "who".
 function cleanTimeOff(input) {
-  const errors = [], list = [];
+  const errors = [], list = [], at = {};
   (Array.isArray(input) ? input : []).forEach((r, i) => {
     if (!r || (!r.who && !r.from && !r.to && !r.note)) return;
-    const row = `Row ${i + 1}`;
+    const row = `Row ${i + 1}`, bad = (msg, box) => { errors.push(msg); at[msg] = `off.${i}.${box}`; };
     const type = pick(r.type || (r.who ? 'Leave' : 'Holiday'), TIMEOFF_TYPES);
-    if (!type) { errors.push(`${row}: Leave or Holiday.`); return; }
+    if (!type) { bad(`${row}: Leave or Holiday.`, 'type'); return; }
     const who = type === 'Holiday' ? '' : tidy(r.who, 40);
-    if (type === 'Leave' && !who) { errors.push(`${row}: whose leave is it?`); return; }
-    if (!isoOk(r.from)) { errors.push(`${row}: the start date is missing or not a real date.`); return; }
+    if (type === 'Leave' && !who) { bad(`${row}: whose leave is it?`, 'who'); return; }
+    if (!isoOk(r.from)) { bad(`${row}: the start date is missing or not a real date.`, 'from'); return; }
     const to = r.to ? r.to : r.from;
-    if (!isoOk(to)) { errors.push(`${row}: the end date is not a real date.`); return; }
-    if (to < r.from) { errors.push(`${row}: it ends before it starts.`); return; }
+    if (!isoOk(to)) { bad(`${row}: the end date is not a real date.`, 'to'); return; }
+    if (to < r.from) { bad(`${row}: it ends before it starts.`, 'to'); return; }
     list.push({ type, who, from: r.from, to, note: tidy(r.note, NOTE_MAX) });
   });
   if (list.length > MAX_TIMEOFF) errors.push(`At most ${MAX_TIMEOFF} rows.`);
   list.sort((a, b) => a.from.localeCompare(b.from) || a.who.localeCompare(b.who));
-  return { list, errors };
+  return { list, errors, at };
 }
 
 // How a field is written to its cell.

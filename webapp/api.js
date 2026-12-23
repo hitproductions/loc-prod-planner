@@ -141,6 +141,10 @@ function bootstrap(book, opts) {
       dub: p.dub_weeks, edit: p.edit_weeks, mix: p.mix_weeks,
       dates: phaseDates(p, rows),
       mix_level: p.mix_level_required,
+      // Who was chosen by hand. The project form shows them, so saving it keeps them: without
+      // these it read Auto and the engine chose again (2026-12-23).
+      recordist_pick: p.recordist_override || 'Auto', recordist_pick_2: p.recordist_override_2 || 'Auto',
+      editor_pick: p.editor_override || 'Auto', mixer_pick: p.mixer_override || 'Auto',
       music: yes(p.music_songs), special: yes(p.special_project), atmos: yes(p.atmos_required),
       status: p.status || '', completed: p.completed || '',
       locked: p.locked === true || /^(yes|true)$/i.test(String(p.locked || '')),

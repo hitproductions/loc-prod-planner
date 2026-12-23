@@ -2553,6 +2553,78 @@ section('Read-only instance: the refusal is on the server, not in the page');
   await new Promise(r => rw.server.close(r));
 }
 
+// ---------------------------------------------------------------- trust fixes, 2026-12-23
+// A hand pick survives the project form; clashes are said and never refused; an error names its box.
+{
+  const fx = require('../webapp/sources/fixture.js'), act = require('../webapp/actions.js'), api2 = require('../webapp/api.js');
+  const base = { title: 'Trust Probe', client: 'Client A', category: '', dub_from: '2027-08-09', dub_to: '2027-08-27',
+    edit_from: '2027-08-30', edit_to: '2027-09-03', mix_from: '2027-09-06', mix_to: '2027-09-10',
+    submissions: [{ name: '', date: '2027-09-15' }] };
+  fx._reset();
+  await fx.write(act.saveOverview(await fx.read(), base).change);
+  let b = await fx.read();
+  const editors = b.engineers.filter(e => /^yes$/i.test(e.can_edit)).map(e => e.name);
+  const kept = [];
+  for (const n of editors) {
+    fx._reset();
+    await fx.write(act.saveOverview(await fx.read(), base).change);
+    await fx.write(act.assignEngineers(await fx.read(), { title: base.title, recordist: 'Auto', editor: n, mixer: 'Auto' }).change);
+    b = await fx.read();
+    // What the form is given is what it sends back.
+    const p = api2.bootstrap(b).projects.find(x => x.title === base.title);
+    const again = act.saveProject(b, { ...base, original_title: base.title, deadline: '2027-09-15', mix_level: 'Advanced',
+      recordist: p.recordist_pick, recordist2: p.recordist_pick_2, editor: p.editor_pick, mixer: p.mixer_pick });
+    if (p.editor_pick === n && again.ok && again.rows.filter(x => x.phase === 'Edit').every(x => x.engineer === n)) kept.push(n);
+  }
+  ok('a hand-picked editor is still theirs after the project form saves', editors.length > 1 && kept.length === editors.length,
+     `${kept.length} of ${editors.length} kept`);
+
+  // ---- leave
+  const n = editors[0], leave = (from, to) => ({ type: 'Leave', who: n, from, to, note: '' });
+  const assignWith = off => act.assignEngineers({ ...b0, timeoff: off }, { title: base.title, recordist: 'Auto', editor: n, mixer: 'Auto' });
+  fx._reset();
+  await fx.write(act.saveOverview(await fx.read(), base).change);
+  const b0 = await fx.read();
+  const away = assignWith([leave('2027-09-01', '2027-09-02')]), clear = assignWith([leave('2027-10-04', '2027-10-08')]);
+  ok('assigning someone on leave still saves', away.ok && !!away.change);
+  ok('and says so', away.clashes.some(c => c.includes(n) && /on leave/.test(c) && /editing/.test(c)), JSON.stringify(away.clashes));
+  ok('leave on other days says nothing', clear.ok && !clear.clashes.some(c => c.includes(n)), JSON.stringify(clear.clashes));
+  ok('leave does not change who is booked', JSON.stringify(away.rows) === JSON.stringify(clear.rows));
+  // Leave on the weekend after a phase that ends on Friday is not a clash, though the booking runs to Sunday.
+  ok('only the days the phase runs count', !assignWith([leave('2027-09-04', '2027-09-05')]).clashes.length);
+  await fx.write(assignWith([]).change);
+  const later = act.setTimeOff(await fx.read(), { timeoff: [leave('2027-09-01', '2027-09-02')] });
+  ok('leave added over a booking saves and names the project', later.ok && later.clashes.some(c => c.includes(base.title)), JSON.stringify(later.clashes));
+
+  // ---- a dragged week the form plans again
+  const booked = await fx.read(), dubRow = api2.bootstrap(booked) && booked.bookings.find(x => x.project === base.title && x.phase === 'Dub');
+  const other = booked.engineers.map(e => e.name).find(x => x !== dubRow.engineer);
+  await fx.write(act.reassignWeek(booked, { project: base.title, phase: 'Dub', week_start: '2027-08-16', to_engineer: other, confirmed: true }).change);
+  const replan = act.saveProject(await fx.read(), { ...base, original_title: base.title, deadline: '2027-09-15', mix_level: 'Advanced',
+    recordist: dubRow.engineer, editor: 'Auto', mixer: 'Auto' });
+  ok('a week moved by hand that goes back is named', replan.ok && replan.clashes.some(c => /16 Aug/.test(c) && c.includes(other)), JSON.stringify(replan.clashes));
+  ok('and nothing is said when no week was moved', !act.saveProject(b0, { ...base, original_title: base.title, deadline: '2027-09-15', mix_level: 'Advanced' }).clashes.length);
+
+  // ---- submissions
+  const sub = (submissions, off) => act.saveOverview({ ...b0, timeoff: off || [] }, { ...base, title: 'Trust Two', submissions });
+  const early = sub([{ name: 'Dubbing batch 1', date: '2027-08-02' }, { name: 'Subtitles', date: '2027-09-15' }]);
+  ok('a dubbing submission before recording saves and says so', early.ok && early.clashes.some(c => /Dubbing batch 1/.test(c) && /before recording/.test(c)), JSON.stringify(early));
+  ok('a submission on a holiday says which', sub([{ name: '', date: '2027-09-15' }], [{ type: 'Holiday', who: '', from: '2027-09-15', to: '2027-09-15', note: 'Studio day' }]).clashes.some(c => /Studio day/.test(c)));
+  ok('ordinary dates say nothing', sub([{ name: '', date: '2027-09-15' }]).clashes.length === 0);
+
+  // ---- which box
+  const box = (r, re) => { const e = (r.errors || []).find(x => re.test(x)); return e && r.at && r.at[e]; };
+  const save = o => act.saveOverview(b0, { ...base, title: 'Trust Three', ...o });
+  ok('a missing client points at the client box', box(save({ client: '' }), /client/i) === 'client', JSON.stringify(save({ client: '' })));
+  ok('a missing name points at the title', box(save({ title: '' }), /name/i) === 'title', JSON.stringify(save({ title: '' })));
+  ok('a phase that ends before it starts points at its end', box(save({ edit_from: '2027-09-03', edit_to: '2027-08-30' }), /Editing/) === 'edit_to', JSON.stringify(save({ edit_from: '2027-09-03', edit_to: '2027-08-30' })));
+  ok('the second submission row is the one marked', box(save({ submissions: [{ name: 'A', date: '2027-09-14' }, { name: 'B', date: '' }] }), /B/) === 'sub.1.date');
+  const team = act.setCreative(b0, { title: base.title, episodes: 4, dub_linguist: [{ from: 1, to: 2, name: 'L1' }, { from: 3, to: 9, name: 'L2' }], sub_linguist: [] });
+  ok('an episode past the end points at that row', box(team, /L2/) === 'dub_linguist.1.to', JSON.stringify(team));
+  ok('time off points at its row', box(act.setTimeOff(b0, { timeoff: [leave('2027-09-01', '2027-09-02'), { type: 'Leave', who: '', from: '2027-09-01', to: '' }] }), /Row 2/) === 'off.1.who');
+  fx._reset();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (require.main === module) process.exit(fail ? 1 : 0);
 })();
