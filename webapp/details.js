@@ -7,11 +7,10 @@
 // Lists are kept in one Projects cell each, one entry per line, readable in the sheet:
 //   Deliverables    2026-12-22 | Trailer | Eps 1-4
 //   Dub linguist    1-4: Name       (or just the name, when one person does all of it)
+//   Submissions     2027-01-12 | Dubbing        (blank when there is only the Deadline)
+//   Script due dates  2026-12-22 | Dub script | 1-4 | Name
 // Leave and holidays live on their own tab, "Time off".
 
-// From the tracker's WEEKLY DEADLINE tab (Tara, 2026-12-22).
-const CATEGORIES = ['Live Action · Series', 'Live Action · Feature', 'Animated · Series', 'Animated · Feature',
-  'Anime · Series', 'Anime · Feature'];
 // The tracker's own status list (its Drafts rows), in its order.
 const STATUSES = ['', 'In-Production', 'In-Production Dub & Sub', 'VO Dub', 'Confidential', 'Confidential D&S',
   'High Security', 'High Security D&S', 'High Security (Premium)', 'High Security (Premium) D&S'];
@@ -19,11 +18,12 @@ const STATUSES = ['', 'In-Production', 'In-Production Dub & Sub', 'VO Dub', 'Con
 const DELIVERABLES = ['Trailer', 'Enhanced clip', 'ARS', 'Secondary audio', 'Lip sync', 'Dub card image', 'Credit',
   'Sub delivery', 'Dub delivery', 'Pre-prod kick off', 'Bill', 'Collect', 'Urgent'];
 const TIMEOFF_TYPES = ['Leave', 'Holiday'];
-const MAX_DELIVERABLES = 200, MAX_TIMEOFF = 300, MAX_LINGUISTS = 60, NOTE_MAX = 80, NAME_MAX = 120, MAX_EPISODE = 999;
+const MAX_DELIVERABLES = 200, MAX_TIMEOFF = 300, MAX_LINGUISTS = 60, NOTE_MAX = 80, NAME_MAX = 120, MAX_EPISODE = 999, MAX_SUBMISSIONS = 30;
 // The fields these pages own on a project. A Technical Team save carries them over untouched.
 const FIELDS = ['category', 'prod_status', 'pre_from', 'pre_to', 'director', 'episodes', 'dub_linguist', 'sub_linguist',
-  'vocal_director', 'lyricist', 'deliverables'];
-const CREATIVE = ['director', 'episodes', 'dub_linguist', 'sub_linguist', 'vocal_director', 'lyricist'];
+  'vocal_director', 'lyricist', 'deliverables', 'submissions', 'scripts'];
+const CREATIVE = ['director', 'episodes', 'dub_linguist', 'sub_linguist', 'vocal_director', 'lyricist', 'scripts'];
+const LISTS = ['dub_linguist', 'sub_linguist', 'deliverables', 'submissions', 'scripts'];
 
 const isoOk = s => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
@@ -52,20 +52,62 @@ function parseDeliverables(text) {
   }).filter(Boolean).sort(byDate);
 }
 
+// ---- submissions: { date, name }. A project can hand in more than once (dubbing in two batches,
+// subtitles on another day). The last one is the project's Deadline, the only date the engine
+// reads; a project with one unnamed date keeps just the Deadline.
+function cleanSubmissions(input) {
+  const errors = [], list = [];
+  (Array.isArray(input) ? input : []).forEach(x => {
+    const name = tidy(x && x.name, NOTE_MAX), date = String((x && x.date) || '').trim();
+    if (!name && !date) return;
+    if (!isoOk(date)) { errors.push(`${name || 'Submission'}: the due date is missing or not a real date.`); return; }
+    if (list.some(y => y.date === date && y.name.toLowerCase() === name.toLowerCase())) { errors.push(`${name || 'Submission'} is there twice on the same day.`); return; }
+    list.push({ date, name });
+  });
+  if (!list.length && !errors.length) errors.push('Add the submission date.');
+  if (list.length > 1 && list.some(x => !x.name)) errors.push('Say what is due on each submission date.');
+  if (list.length > MAX_SUBMISSIONS) errors.push(`At most ${MAX_SUBMISSIONS} submission dates.`);
+  list.sort(byDate);
+  return { list, errors };
+}
+const serializeSubmissions = list => (list || []).map(x => x.name ? `${x.date} | ${x.name}` : x.date).join('\n');
+function parseSubmissions(text) {
+  return String(text || '').split(/\r?\n/).map(line => {
+    const [date, ...rest] = line.split('|').map(x => x.trim());
+    return isoOk(date) ? { date, name: tidy(rest.join(' '), NOTE_MAX) } : null;
+  }).filter(Boolean).sort(byDate);
+}
+// What the pages show. A Deadline that matches none of them was changed somewhere else (typed in
+// the sheet, say): it is shown as one more date, so neither is hidden.
+function submissionsOf(p) {
+  const list = p.submissions || [];
+  return !p.deadline || list.some(x => x.date === p.deadline) ? list : list.concat({ date: p.deadline, name: '' }).sort(byDate);
+}
+// The Technical Team form has the one Deadline: changing it moves whatever was due that day.
+function moveDeadline(p, to) {
+  const list = p.submissions || [];
+  if (!list.length || p.deadline === to) return { list, late: [] };
+  const rest = list.filter(x => x.date !== p.deadline);
+  return { list: rest.concat(list.filter(x => x.date === p.deadline).map(x => ({ ...x, date: to }))).sort(byDate), late: rest.filter(x => x.date > to) };
+}
+
 // ---- linguists: [{ name }] for one person, or [{ from, to, name }] per episode
 function cleanLinguists(input, label, episodes) {
   const errors = [], list = [];
   (Array.isArray(input) ? input : []).forEach(x => {
-    const name = tidy(x && x.name, NAME_MAX);
-    if (!name) return;
-    if (x.from == null && x.to == null) { list.push({ name }); return; }
+    const name = tidy(x && x.name, NAME_MAX), due = String((x && x.due) || '').trim();
+    if (!name && !due) return;
+    const who = name || 'the script';
+    if (due && !isoOk(due)) { errors.push(`${label}: the due date for ${who} is not a real date.`); return; }
+    const dated = due ? { due } : {};
+    if (x.from == null && x.to == null) { list.push({ name, ...dated }); return; }
     const from = Number(x.from), to = x.to == null || x.to === '' ? from : Number(x.to);
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > MAX_EPISODE) {
-      errors.push(`${label}: ${name} needs whole episode numbers.`); return;
+      errors.push(`${label}: ${who} needs whole episode numbers.`); return;
     }
-    if (to < from) { errors.push(`${label}: ${name}'s episodes end before they start.`); return; }
-    if (episodes && to > episodes) { errors.push(`${label}: ${name} goes to episode ${to}, but there are ${episodes}.`); return; }
-    list.push({ from, to, name });
+    if (to < from) { errors.push(`${label}: ${who}'s episodes end before they start.`); return; }
+    if (episodes && to > episodes) { errors.push(`${label}: ${who} goes to episode ${to}, but there are ${episodes}.`); return; }
+    list.push({ from, to, name, ...dated });
   });
   if (list.length > MAX_LINGUISTS) errors.push(`${label}: at most ${MAX_LINGUISTS} lines.`);
   list.sort((a, b) => (a.from || 0) - (b.from || 0) || (a.to || 0) - (b.to || 0));
@@ -82,6 +124,38 @@ function parseLinguists(text) {
   }).filter(Boolean);
 }
 
+// ---- script due dates: { date, role, from?, to?, name }, kept beside the linguists' own columns so
+// a name typed there is only ever a name. withDue puts each date back on the person it is for.
+const SCRIPTS = { dub_linguist: 'Dub script', sub_linguist: 'Sub script', lyricist: 'Lyrics' };
+const epsOf = x => !x.from ? '' : x.from === x.to ? String(x.from) : `${x.from}-${x.to}`;
+const byScript = (a, b) => a.date.localeCompare(b.date) || a.role.localeCompare(b.role) || (a.from || 0) - (b.from || 0);
+const serializeScripts = list => (list || []).map(x => [x.date, SCRIPTS[x.role], epsOf(x), x.name].filter(Boolean).join(' | ')).join('\n');
+function parseScripts(text) {
+  return String(text || '').split(/\r?\n/).map(line => {
+    const [date, what, ...rest] = line.split('|').map(x => x.trim());
+    const role = Object.keys(SCRIPTS).find(r => SCRIPTS[r].toLowerCase() === String(what || '').toLowerCase());
+    if (!isoOk(date) || !role) return null;
+    const m = /^(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?$/.exec(rest[0] || '');
+    return { date, role, ...(m ? { from: +m[1], to: +(m[2] || m[1]) } : {}), name: tidy(rest.slice(m ? 1 : 0).join(' '), NAME_MAX) };
+  }).filter(Boolean).sort(byScript);
+}
+function withDue(p) {
+  const left = (p.scripts || []).slice();
+  const take = ok => { const i = left.findIndex(ok); return i < 0 ? null : left.splice(i, 1)[0]; };
+  const out = {};
+  ['dub_linguist', 'sub_linguist'].forEach(role => {
+    const list = (p[role] || []).map(({ due, ...x }) => x), mine = (s, x) => s.role === role && epsOf(s) === epsOf(x);
+    // By name first, then by episodes alone, so a name corrected in the sheet keeps its date.
+    const give = ok => list.forEach(x => { if (x.due) return; const s = take(y => mine(y, x) && ok(y, x)); if (s) x.due = s.date; });
+    give((s, x) => s.name === x.name); give(() => true);
+    // A script nobody is named for yet still has its date.
+    for (let s; (s = take(y => y.role === role));) list.push({ ...(s.from ? { from: s.from, to: s.to } : {}), name: '', due: s.date });
+    out[role] = list.sort((a, b) => (a.from || 0) - (b.from || 0) || (a.to || 0) - (b.to || 0));
+  });
+  const ly = take(y => y.role === 'lyricist');
+  return { ...out, lyricist_due: ly ? ly.date : '' };
+}
+
 // ---- the creative team as one form
 function cleanCreative(p) {
   const errors = [];
@@ -89,9 +163,15 @@ function cleanCreative(p) {
   const episodes = raw === '' ? 0 : Number(raw);
   if (!Number.isInteger(episodes) || episodes < 0 || episodes > MAX_EPISODE) errors.push('Number of episodes must be a whole number.');
   const dub = cleanLinguists(p.dub_linguist, 'Dub Linguist', episodes), sub = cleanLinguists(p.sub_linguist, 'Sub Linguist', episodes);
+  const lyricist = tidy(p.lyricist, NAME_MAX), lyDue = String(p.lyricist_due || '').trim();
+  if (lyDue && !isoOk(lyDue)) errors.push('Lyricist: the due date is not a real date.');
+  const scripts = [['dub_linguist', dub.list], ['sub_linguist', sub.list]]
+    .flatMap(([role, list]) => list.filter(x => x.due).map(({ due, ...x }) => ({ date: due, role, ...x })))
+    .concat(lyDue ? [{ date: lyDue, role: 'lyricist', name: lyricist }] : []).sort(byScript);
+  const people = list => list.filter(x => x.name).map(({ due, ...x }) => x);
   return { errors: errors.concat(dub.errors, sub.errors),
-    value: { director: tidy(p.director, NAME_MAX), episodes: episodes || '', dub_linguist: dub.list, sub_linguist: sub.list,
-      vocal_director: tidy(p.vocal_director, NAME_MAX), lyricist: tidy(p.lyricist, NAME_MAX) } };
+    value: { director: tidy(p.director, NAME_MAX), episodes: episodes || '', dub_linguist: people(dub.list), sub_linguist: people(sub.list),
+      vocal_director: tidy(p.vocal_director, NAME_MAX), lyricist, scripts } };
 }
 
 // ---- leave and holidays: { type: Leave|Holiday, who, from, to, note }. A holiday has no "who".
@@ -117,15 +197,20 @@ function cleanTimeOff(input) {
 
 // How a field is written to its cell.
 const toCell = (field, v) => field === 'deliverables' ? serializeDeliverables(v)
+  : field === 'submissions' ? serializeSubmissions(v) : field === 'scripts' ? serializeScripts(v)
   : field === 'dub_linguist' || field === 'sub_linguist' ? serializeLinguists(v)
   : v == null ? '' : v;
 // These pages' fields from any project object, blank where it has none.
 const carry = p => FIELDS.reduce((o, f) => {
   const v = p && p[f];
-  o[f] = v == null ? (/linguist|deliverables/.test(f) ? [] : '') : v;
+  o[f] = v == null ? (LISTS.includes(f) ? [] : '') : v;
   return o;
 }, {});
 
-module.exports = { CATEGORIES, STATUSES, DELIVERABLES, TIMEOFF_TYPES, FIELDS, CREATIVE, MAX_DELIVERABLES, isoOk, tidy, byDate,
+// The same, as the pages read it: every submission date, and each script's date on its writer.
+const forPages = p => ({ ...carry(p), submissions: submissionsOf(p), ...withDue(p) });
+
+module.exports = { STATUSES, DELIVERABLES, TIMEOFF_TYPES, FIELDS, CREATIVE, MAX_DELIVERABLES, isoOk, tidy, byDate,
   cleanDeliverable, serializeDeliverables, parseDeliverables, cleanLinguists, serializeLinguists, parseLinguists,
+  cleanSubmissions, parseSubmissions, submissionsOf, moveDeadline, parseScripts, withDue, forPages,
   cleanCreative, cleanTimeOff, toCell, carry };

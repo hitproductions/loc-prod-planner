@@ -36,7 +36,9 @@ const MANAGED_COLUMNS = ['Status', 'Completed',
   'Series',
   // The Overview Calendar, Creative Leads and Weekly Due Dates pages; never scheduled (2026-12-22).
   'Director', 'Production status', 'Category', 'Pre-production start', 'Pre-production end', 'Episodes',
-  'Dub linguist', 'Sub linguist', 'Vocal director', 'Lyricist', 'Deliverables'];
+  'Dub linguist', 'Sub linguist', 'Vocal director', 'Lyricist', 'Deliverables',
+  // More than one submission date, and when each script is due (2026-12-23).
+  'Submissions', 'Script due dates'];
 // Row 1 of Projects is a banner, not headers. The other two start at row 1.
 const HEADER_ROW = { Projects: 2, Bookings: 1, Engineers: 1 };
 
@@ -94,7 +96,7 @@ const FIELD_COLUMN = { locked: 'locked', status: 'status', completed: 'completed
   director: 'director', prod_status: 'production status', category: 'category',
   pre_from: 'pre-production start', pre_to: 'pre-production end', episodes: 'episodes',
   dub_linguist: 'dub linguist', sub_linguist: 'sub linguist', vocal_director: 'vocal director', lyricist: 'lyricist',
-  deliverables: 'deliverables',
+  deliverables: 'deliverables', submissions: 'submissions', scripts: 'script due dates',
   // What the Overview Calendar writes: the project itself, without the engine's own columns,
   // because adding or moving a project there does not plot it (2026-12-22).
   project_title: 'project', client: 'client', deadline: 'deadline', phases: 'phases d/e/m',
@@ -232,6 +234,7 @@ function createSheetsSource(opts) {
           dub_linguist: D.parseLinguists(p(r, 'Dub linguist')), sub_linguist: D.parseLinguists(p(r, 'Sub linguist')),
           vocal_director: String(p(r, 'Vocal director') || '').trim(), lyricist: String(p(r, 'Lyricist') || '').trim(),
           deliverables: D.parseDeliverables(p(r, 'Deliverables')),
+          submissions: D.parseSubmissions(p(r, 'Submissions')), scripts: D.parseScripts(p(r, 'Script due dates')),
           // Per-phase dates. Blank on an older row, which then plots backward from its
           // deadline as it always did.
           dub_from: isoFrom(p(r, 'Dub start')), dub_to: isoFrom(p(r, 'Dub end')),

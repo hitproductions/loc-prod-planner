@@ -186,6 +186,14 @@ function saveProject(book, payload) {
   // rides along untouched: this form does not show it, so it must not blank it.
   const before = (book.projects || []).find(x => x.project_title === (original || norm.project.project_title));
   const project = { ...norm.project, ...(before ? D.carry(before) : {}) };
+  // This form has one Deadline: whatever was due that day moves with it, the rest stay put.
+  if (before) {
+    const sub = D.moveDeadline(before, project.deadline);
+    if (sub.late.length) {
+      return { ok: false, errors: sub.late.map(x => `${x.name || 'A submission'} is due ${x.date}, after this deadline. Change it on the Overview Calendar.`) };
+    }
+    project.submissions = sub.list;
+  }
 
   const titles = original && original !== project.project_title
     ? [original, project.project_title] : [project.project_title];
@@ -426,22 +434,34 @@ function saveOverview(book, payload) {
   const day = f => String(p[f] || '').trim().slice(0, 10);
 
   const errors = [];
+  // The last submission is the deadline. A page opened before there could be several sends the
+  // one date, which moves what was due then.
+  let deadline = day('deadline'), submissions = [];
+  if (p.submissions === undefined) {
+    const sub = D.moveDeadline(prior || {}, deadline);
+    if (sub.late.length) errors.push('This project has other submission dates now. Refresh and try again.');
+    submissions = sub.list;
+  } else {
+    const sub = D.cleanSubmissions(p.submissions);
+    errors.push(...sub.errors);
+    deadline = sub.list.length ? sub.list[sub.list.length - 1].date : '';
+    submissions = sub.list.length === 1 && !sub.list[0].name ? [] : sub.list;
+  }
   const preFrom = day('pre_from'), preTo = day('pre_to');
   if (preFrom || preTo) {
     if (!D.isoOk(preFrom) || !D.isoOk(preTo)) errors.push('Pre-production needs both a start and an end date, as real dates.');
     else if (preTo < preFrom) errors.push('Pre-production starts after it ends.');
-    else if (D.isoOk(day('deadline')) && preTo > day('deadline')) errors.push('Pre-production must end by the submission date.');
+    else if (D.isoOk(deadline) && preTo > deadline) errors.push('Pre-production must end by the submission date.');
   }
   if (wanted && !String(p.client || '').trim()) errors.push('Add the client.');
-  const category = D.CATEGORIES.find(c => c === p.category) || '';
-  // Required on a new project; one from before categories existed can be saved without.
-  if (!category && (p.category || !prior || prior.category)) errors.push('Choose the project category.');
+  // Typed, and blank for most: what counts as a category is the client's own (2026-12-23).
+  const category = D.tidy(p.category, 80);
   const prodStatus = String(p.prod_status || '');
   if (!D.STATUSES.includes(prodStatus)) errors.push('Choose a production status from the list.');
 
   const base = prior || { mix_level_required: 'Advanced', music_songs: 'No', special_project: 'No', atmos_required: 'No', series: '',
     recordist_override: 'Auto', recordist_override_2: 'Auto', editor_override: 'Auto', mixer_override: 'Auto', status: '', completed: '' };
-  const raw = { ...base, project_title: title, client: String(p.client || '').trim(), deadline: day('deadline'),
+  const raw = { ...base, project_title: title, client: String(p.client || '').trim(), deadline,
     phases: '', dub_weeks: 0, edit_weeks: 0, mix_weeks: 0 };
   DAY_FIELDS.forEach(f => { raw[f] = day(f); });
   const norm = A.normalizeProject(raw, api.todayLocal());
@@ -454,15 +474,16 @@ function saveOverview(book, payload) {
   norm.errors.forEach(e => {
     // A project can be pre-production only for now; the engine's own forms cannot.
     if (/At least one phase must have weeks/.test(e)) { if (!hasPre && !errors.length) errors.push('Add dates for at least one phase.'); return; }
+    if (/^Deadline must be/.test(e) && p.submissions !== undefined) return;   // already said, by name
     errors.push(calendarWords(e));
   });
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
 
-  const project = { ...norm.project, ...D.carry(prior), category, prod_status: prodStatus, pre_from: preFrom, pre_to: preTo };
+  const project = { ...norm.project, ...D.carry(prior), submissions, category, prod_status: prodStatus, pre_from: preFrom, pre_to: preTo };
   DAY_FIELDS.forEach(f => { project[f] = raw[f]; });
   delete project.phases;
   const own = ['project_title', 'client', 'deadline', 'phases', 'dub_weeks', 'edit_weeks', 'mix_weeks', ...DAY_FIELDS,
-    'category', 'prod_status', 'pre_from', 'pre_to'];
+    'submissions', 'category', 'prod_status', 'pre_from', 'pre_to'];
   if (!prior) {
     return { ok: true, created: true, title, renamed: title !== wanted ? { from: wanted, to: title } : null, project,
       needs: phasesNeeding(project, []),
@@ -500,10 +521,10 @@ function saveOverview(book, payload) {
     const id = JSON.stringify([b.phase, b.engineer, b.start_date, b.end_date]);
     return seen.has(id) ? false : seen.add(id);
   });
-  const changed = own.filter(f => f !== 'phases' && String(prior[f] == null ? '' : prior[f]) !== String(project[f] == null ? '' : project[f]));
+  const changed = own.filter(f => f !== 'phases' && String(D.toCell(f, prior[f])) !== String(D.toCell(f, project[f])));
   if (!changed.length && !supersede.length) return { ok: false, errors: ['Nothing changed.'] };
   const after = rows.filter(b => !supersede.includes(b.row_number)).concat(once);
-  const what = [['project_title', 'renamed'], ['deadline', 'submission date changed'],
+  const what = [['project_title', 'renamed'], [['deadline', 'submissions'], 'submission dates changed'],
     [['pre_from', 'pre_to', ...DAY_FIELDS], 'phase dates changed']]
     .filter(([f]) => [].concat(f).some(x => changed.includes(x))).map(x => x[1]);
   return { ok: true, title, project, renamed: title !== wanted ? { from: wanted, to: title } : null,
@@ -511,7 +532,7 @@ function saveOverview(book, payload) {
     moved: moved.length ? [...new Set(moved)] : null,
     over: moved.length ? overLimit(after, title) : [],
     needs: phasesNeeding(project, after),
-    revert: { title, project: { ...prior } },
+    revert: { title, project: { ...prior, ...D.carry(prior) } },
     change: { supersede: [...new Set(supersede)], append: once, project, original_title: original, fields: own } };
 }
 
@@ -568,6 +589,8 @@ function setCreative(book, payload) {
   const c = D.cleanCreative(p);
   if (c.errors.length) return { ok: false, errors: c.errors };
   const was = D.carry(project), values = {};
+  // A page opened before scripts had due dates does not send them, so it cannot blank them.
+  if (p.lyricist_due === undefined) c.value.scripts = was.scripts;
   D.CREATIVE.forEach(f => { values[f] = was[f]; });
   if (JSON.stringify(values) === JSON.stringify(D.CREATIVE.reduce((o, f) => ({ ...o, [f]: c.value[f] }), {}))) {
     return { ok: false, errors: ['Nothing changed.'] };

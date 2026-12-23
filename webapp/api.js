@@ -128,7 +128,7 @@ function bootstrap(book, opts) {
     roster: book.engineers.map(({ email, ...e }) => e),
     // Offered as suggestions on the form, not a closed list — a new client should not
     // need a code change to be typed in.
-    lists: { categories: D.CATEGORIES, statuses: D.STATUSES, deliverables: D.DELIVERABLES },
+    lists: { statuses: D.STATUSES, deliverables: D.DELIVERABLES },
     timeoff: book.timeoff || [],
     today,
     clients: [...new Set(book.projects.map(p => String(p.client || '').trim())
@@ -137,7 +137,7 @@ function bootstrap(book, opts) {
       title: p.project_title, client: p.client, deadline: p.deadline,
       series: p.series || '',
       // The Overview Calendar, Creative Leads and Weekly Due Dates pages (2026-12-22).
-      ...D.carry(p), needs: needsEngineers(p, rows),
+      ...D.forPages(p), needs: needsEngineers(p, rows),
       dub: p.dub_weeks, edit: p.edit_weeks, mix: p.mix_weeks,
       dates: phaseDates(p, rows),
       mix_level: p.mix_level_required,

@@ -1780,7 +1780,9 @@ section('The blueprint: one project, four pages (Tara, 2026-12-22)');
 
   // What the calendar refuses, in its own words.
   const refuse = (over, re) => { const r = actions.saveOverview(book, { ...base, title: 'Other', ...over }); return !r.ok && re.test(r.errors.join(' ')); };
-  ok('no client', refuse({ client: '' }, /client/)); ok('no category', refuse({ category: '' }, /category/));
+  ok('no client', refuse({ client: '' }, /client/));
+  ok('a category is optional, and any words will do', ['', 'High Security / Premium'].every(category => {
+    const r = actions.saveOverview(book, { ...base, title: 'Other', category }); return r.ok && r.project.category === category; }));
   ok('no name', refuse({ title: ' ' }, /name/)); ok('no submission date', refuse({ deadline: '' }, /submission date/));
   ok('half of pre-production', refuse({ pre_to: '' }, /Pre-production needs both/));
   ok('pre-production after submission', refuse({ pre_to: '2027-09-20' }, /Pre-production must end by/));
@@ -1833,11 +1835,72 @@ section('The blueprint: one project, four pages (Tara, 2026-12-22)');
   ok('a creative team is saved', cr.ok && cr.creative.episodes === 8 && cr.creative.dub_linguist[0].name === 'Writer A', JSON.stringify(cr.errors));
   ok('linguists read plainly in the sheet and back', sheets.projectCells(cr.change)['dub linguist'] === '1-4: Writer A\n5-8: Writer B' &&
      JSON.stringify(D.parseLinguists('1-4: Writer A\n5-8: Writer B')) === JSON.stringify(cr.creative.dub_linguist));
-  ok('only the creative columns are written', Object.keys(sheets.projectCells(cr.change)).length === 6, Object.keys(sheets.projectCells(cr.change)).join());
+  ok('only the creative columns are written', Object.keys(sheets.projectCells(cr.change)).length === 7, Object.keys(sheets.projectCells(cr.change)).join());
   book = await write(cr.change);
   ok('and nobody is rebooked', JSON.stringify(actions.live(book)) === live0);
   ok('episodes past the last one are refused', !actions.setCreative(book, { title: T1, episodes: 4, dub_linguist: [{ from: 1, to: 6, name: 'X' }] }).ok);
   ok('undo puts the team back', cr.revert.values.director === '' && cr.revert.values.dub_linguist.length === 0);
+
+  // When each script is due: typed on Creative Leads, read by Weekly Due Dates.
+  const team = { title: T1, director: 'Director A', episodes: '8', lyricist: 'Lyricist A', lyricist_due: '2027-08-05',
+    dub_linguist: [{ from: 1, to: 4, name: 'Writer A', due: '2027-08-04' }, { from: 5, to: 8, name: 'Writer B', due: '2027-08-06' }], sub_linguist: [{ name: '', due: '2027-08-30' }] };
+  const sd = actions.setCreative(book, team), sc = sheets.projectCells(sd.change || { project: {} });
+  ok('script due dates are saved in their own column', sd.ok && sc['script due dates'] ===
+     '2027-08-04 | Dub script | 1-4 | Writer A\n2027-08-05 | Lyrics | Lyricist A\n2027-08-06 | Dub script | 5-8 | Writer B\n2027-08-30 | Sub script', JSON.stringify(sd.errors || sc['script due dates']));
+  ok('and the names columns hold only names', sc['dub linguist'] === '1-4: Writer A\n5-8: Writer B' && sc['sub linguist'] === '');
+  ok('they read back as written', JSON.stringify(D.parseScripts(sc['script due dates'])) === JSON.stringify(sd.creative.scripts));
+  book = await write(sd.change);
+  {
+    const b = boot(book, T1);
+    ok('the pages get each date on its writer', b.dub_linguist.map(x => x.name + x.due).join() === 'Writer A2027-08-04,Writer B2027-08-06' &&
+       b.lyricist_due === '2027-08-05' && b.sub_linguist.length === 1 && b.sub_linguist[0].due === '2027-08-30', JSON.stringify([b.dub_linguist, b.sub_linguist]));
+    ok('saving the same again is refused', !actions.setCreative(book, team).ok);
+    ok('a script date nobody can read is refused', /not a real date/.test((actions.setCreative(book, { ...team, lyricist_due: '2027-02-30' }).errors || []).join()) &&
+       /not a real date/.test((actions.setCreative(book, { ...team, sub_linguist: [{ name: 'Writer C', due: '32 Jan' }] }).errors || []).join()));
+    const { lyricist_due, ...oldPage } = team;
+    const kept = actions.setCreative(book, { ...oldPage, director: 'Director B' });
+    ok('a page opened before this cannot blank them', kept.ok && kept.creative.scripts.length === 4);
+    ok('undo puts the dates back', kept.revert.values.scripts.length === 4 && sd.revert.values.scripts.length === 0);
+    ok('a name corrected in the sheet keeps its date', D.withDue({ dub_linguist: [{ from: 1, to: 4, name: 'Writer Z' }], scripts: sd.creative.scripts }).dub_linguist[0].due === '2027-08-04');
+    ok('two writers on the same episodes keep their own', D.withDue({ dub_linguist: [{ name: 'A' }, { name: 'B' }], scripts: [{ date: '2027-01-02', role: 'dub_linguist', name: 'B' }] })
+      .dub_linguist.map(x => x.due || '').join() === ',2027-01-02');
+  }
+  ok('and nobody is rebooked by script dates', JSON.stringify(actions.live(book)) === live0);
+
+  // More than one submission date.
+  {
+    let b3 = await freshBook(); const { deadline, ...rest } = base, subs = [{ name: 'Dubbing batch 2', date: '2027-09-29' }, { name: 'Dubbing batch 1', date: '2027-09-15' }, { name: 'Subtitles', date: '2027-09-22' }];
+    const s = actions.saveOverview(b3, { ...rest, submissions: subs });
+    ok('several submission dates are saved in order, the last as the deadline', s.ok && s.project.deadline === '2027-09-29' &&
+       sheets.projectCells(s.change).submissions === '2027-09-15 | Dubbing batch 1\n2027-09-22 | Subtitles\n2027-09-29 | Dubbing batch 2', JSON.stringify(s.errors));
+    ok('and read back as written', JSON.stringify(D.parseSubmissions(sheets.projectCells(s.change).submissions)) === JSON.stringify(s.project.submissions));
+    b3 = await write(s.change);
+    ok('the pages list them all', boot(b3, base.title).submissions.map(x => x.name).join() === 'Dubbing batch 1,Subtitles,Dubbing batch 2');
+    const bad = (submissions, re) => { const r = actions.saveOverview(b3, { ...rest, title: 'Other', submissions }); return !r.ok && re.test(r.errors.join(' ')) && r.errors.length === 1; };
+    ok('none is refused', bad([], /submission date/)); ok('one without a date is refused by name', bad([{ name: 'Subtitles', date: '' }], /Subtitles/));
+    ok('two without saying what they are, too', bad([{ name: '', date: '2027-09-15' }, { name: 'Subtitles', date: '2027-09-22' }], /what is due/));
+    ok('and the same thing twice', bad([subs[0], subs[0]], /twice/));
+    const lone = actions.saveOverview(b3, { ...rest, title: 'Other', submissions: [{ name: '', date: '2027-09-15' }] });
+    ok('one unnamed date is just the deadline', lone.ok && lone.project.deadline === '2027-09-15' && lone.project.submissions.length === 0);
+    const asg3 = actions.assignEngineers(b3, { title: base.title });
+    ok('assigning engineers keeps them', asg3.ok && asg3.change.project.submissions.length === 3, JSON.stringify(asg3.errors));
+    b3 = await write(asg3.change);
+    const rows3 = rowsOf(b3, base.title), more = actions.saveOverview(b3, { ...rest, original_title: base.title, submissions: subs.slice(0, 2) });
+    ok('taking one off books nobody differently', more.ok && !more.change.supersede.length && !more.change.append.length && more.project.submissions.length === 2);
+    ok('changing only a label is a change', actions.saveOverview(b3, { ...rest, original_title: base.title, submissions: [subs[0], subs[1], { ...subs[2], name: 'Subs' }] }).ok);
+    ok('nothing changed is still refused', !actions.saveOverview(b3, { ...rest, original_title: base.title, submissions: subs }).ok);
+    ok('undo brings the old dates back', more.revert.project.submissions.length === 3 && more.revert.project.deadline === '2027-09-29');
+    const tt = d => actions.saveProject(b3, { ...rest, original_title: base.title, deadline: d, mix_level: 'Advanced' });
+    ok('a new deadline on Technical Team moves the last one only', tt('2027-10-06').ok && tt('2027-10-06').project.submissions.map(x => x.date).join() === '2027-09-15,2027-09-22,2027-10-06');
+    ok('but not to before the others', !tt('2027-09-17').ok && /Subtitles/.test(tt('2027-09-17').errors.join()));
+    ok('a deadline changed in the sheet is shown beside them', D.submissionsOf({ deadline: '2027-10-08', submissions: s.project.submissions }).map(x => x.date).pop() === '2027-10-08');
+    ok('a project with only a deadline shows that', JSON.stringify(D.submissionsOf({ deadline: '2027-10-08' })) === '[{"date":"2027-10-08","name":""}]');
+    ok('and nobody moved', JSON.stringify(rowsOf(b3, base.title)) === JSON.stringify(rows3));
+    book = await freshBook(); fixture._reset();
+  }
+  const T1book = await (async () => { let b = await freshBook(); b = await write(actions.saveOverview(b, { ...base, title: T1 }).change); return b; })();
+  book = T1book;
+  const live1 = JSON.stringify(actions.live(book));
 
   // Weekly Due Dates.
   const one = { date: '2027-08-20', name: 'Trailer', note: 'Eps 1|4' };
@@ -1855,7 +1918,7 @@ section('The blueprint: one project, four pages (Tara, 2026-12-22)');
   ok('one is removed', d4.ok && d4.change.project.deliverables.length === 1 && d4.revert.values.deliverables.length === 2);
   ok('a date nobody can read is refused', !actions.setDeliverable(book, { title: T1, item: { date: '2027-02-30', name: 'X' } }).ok);
   ok('a line nobody can read is left out, not guessed at', D.parseDeliverables('2027-02-30 | X\nnonsense\n2027-01-11 | Bill').length === 1);
-  ok('and nobody was rebooked by any of it', JSON.stringify(actions.live(book)) === live0);
+  ok('and nobody was rebooked by any of it', JSON.stringify(actions.live(book)) === live1);
 
   const to = actions.setTimeOff(book, { timeoff: [{ type: 'Leave', who: 'John', from: '2026-12-21', to: '2026-12-24' },
     { type: 'Holiday', from: '2026-12-25', note: 'Christmas' }, { who: 'Kyle', from: '2027-01-04' }] });
