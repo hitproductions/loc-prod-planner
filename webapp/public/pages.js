@@ -33,6 +33,14 @@ function bpWho(p, ph) {
 }
 const byDue = (a, b) => String(a.deadline || '9999').localeCompare(String(b.deadline || '9999')) || a.title.localeCompare(b.title);
 const bpCurrent = p => !p.status && (!p.deadline || p.deadline >= BOOT.today_week);
+// Every date the project hands something in, in order; the last is its deadline.
+const bpSubs = p => p.submissions || [];
+const subName = s => s.name || 'Submission';
+const epsText = x => !x.from ? '' : String(x.from) === String(x.to) ? 'Ep ' + x.from : `Eps ${x.from}\u2013${x.to}`;
+// Script due dates, kept on Creative Leads and shown on Weekly Due Dates.
+const scriptDue = p => [['dub_linguist', 'Dub script'], ['sub_linguist', 'Sub script']].flatMap(([k, name]) =>
+  p[k].filter(x => x.due).map(x => ({ date: x.due, name, note: [epsText(x), x.name].filter(Boolean).join(' \u00b7 ') })))
+  .concat(p.lyricist_due ? [{ date: p.lyricist_due, name: 'Lyrics', note: p.lyricist }] : []).sort((a, b) => a.date.localeCompare(b.date));
 const bpWaiting = () => BOOT.projects.filter(p => p.needs.length && bpCurrent(p)).sort(byDue);
 const bpFind = title => BOOT.projects.find(p => p.title === title);
 
@@ -156,10 +164,10 @@ function calendarYear() {
 
   const rows = BOOT.projects.filter(p => p.status !== 'Cancelled').sort(byDue).map(p => {
     const items = bpPhases(p).map(x => ({ ...x, ...clip(x.from, x.to) })).filter(x => x.z);
-    const due = p.deadline && bpT(p.deadline) >= w0 && bpT(p.deadline) < end ? p.deadline : null;
-    if (!items.length && !due) return '';
+    const dues = bpSubs(p).filter(s => bpT(s.date) >= w0 && bpT(s.date) < end);
+    if (!items.length && !dues.length) return '';
     items.sort((a, b) => a.a - b.a);
-    if (due) { const a = col(bpT(due)); items.push({ due, a, z: a + (BP.fit ? 0.6 : 1.35) }); }
+    dues.forEach(s => { const a = col(bpT(s.date)); items.push({ due: s, a, z: a + (BP.fit ? 0.6 : s.name ? Math.max(1.35, Math.min(190, s.name.length * 7 + 26) / 68) : 1.35) }); });
     const n = lanes(items);
     // The director stands at the very beginning of the timeline, above whatever shows first, so
     // the name is never cut to the width of a one-week bar or lost when an earlier phase has gone.
@@ -167,8 +175,8 @@ function calendarYear() {
     const lead = p.director ? `<b class="bp-dir" title="Director / Project Lead" style="${items[0].a > BP_WEEKS * 0.8 ? `right:${pc(BP_WEEKS - items[0].z)}` : `left:${pc(items[0].a)}`}">${esc(p.director)}</b>` : '';
     const bars = items.map(x => {
       if (x.due) {
-        return `<div class="bp-due" style="left:${pc(x.a)};top:${topOf(x)}px" title="Submission ${bpDm(due)}">` +
-          `<span>Due ${bpDm(due)}</span></div>`;
+        return `<div class="bp-due" style="left:${pc(x.a)};top:${topOf(x)}px" title="${esc(subName(x.due))}, due ${bpDm(x.due.date)}">` +
+          (x.due.name ? `<span>${esc(x.due.name)}</span><small>due ${bpDm(x.due.date)}</small>` : `<span>Due ${bpDm(x.due.date)}</span>`) + `</div>`;
       }
       const who = bpWho(p, x.ph).join(' + '), open = x.ph && p.needs.includes(x.ph);
       const name = who ? esc(who) : open ? (READONLY ? 'Unassigned' : 'Assign') : x.k === 'pre' ? 'Pre-prod' : esc(x.label);
@@ -204,12 +212,14 @@ function bpMonth() {
 }
 function calendarMonth() {
   const [y, m] = bpMonth(), key = `${y}-${String(m + 1).padStart(2, '0')}`, today = bpT(bpToday());
-  const list = BOOT.projects.filter(p => p.status !== 'Cancelled' && String(p.deadline || '').startsWith(key)).sort(byDue);
+  const first = p => bpSubs(p).find(s => s.date.startsWith(key)).date;
+  const list = BOOT.projects.filter(p => p.status !== 'Cancelled' && bpSubs(p).some(s => s.date.startsWith(key)))
+    .sort((a, b) => first(a).localeCompare(first(b)) || byDue(a, b));
   if (!list.length) return '<div class="bp-none box">No submissions due this month</div>';
   const dash = '<span class="bp-dim">\u2013</span>';
   return '<div class="bp-tw"><table class="bp-t"><thead><tr><th>Due</th><th>Project</th><th>Director</th><th>Pre-production</th><th>Recording</th><th>Editing</th><th>Mixing</th><th class="tl">Timeline</th></tr></thead><tbody>' +
     list.map(p => {
-      const ph = bpPhases(p), left = Math.round((bpT(p.deadline) - today) / BP_DAY);
+      const ph = bpPhases(p);
       const cell = k => {
         const x = ph.find(q => q.k === k); if (!x) return dash;
         const who = bpWho(p, x.ph).join(' + ');
@@ -221,8 +231,8 @@ function calendarMonth() {
         mini = '<div class="bp-mini">' + ph.map(x => `<i class="bp-${x.k}" style="left:${q(bpT(x.from))}%;width:${(q(bpT(x.to) + BP_DAY) - q(bpT(x.from))).toFixed(2)}%"></i>`).join('') +
           (today >= a && today < z ? `<i class="t" title="Today" style="left:${q(today)}%"></i>` : '') + '</div>';
       }
-      const when = p.status === 'Complete' ? 'complete' : left < 0 ? `${-left} day${left === -1 ? '' : 's'} ago` : left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`;
-      return `<tr data-row="${esc(p.title)}"><td class="due">${bpDm(p.deadline)}<small>${DAY_NAMES[(new Date(bpT(p.deadline)).getUTCDay() + 6) % 7]}, ${when}</small></td>` +
+      const when = iso => { const left = Math.round((bpT(iso) - today) / BP_DAY); return p.status === 'Complete' ? 'complete' : left < 0 ? `${-left} day${left === -1 ? '' : 's'} ago` : left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`; };
+      return `<tr data-row="${esc(p.title)}"><td class="due">${bpSubs(p).filter(s => s.date.startsWith(key)).map(s => `<div class="sb">${bpDm(s.date)}${s.name ? `<b>${esc(s.name)}</b>` : ''}<small>${DAY_NAMES[(new Date(bpT(s.date)).getUTCDay() + 6) % 7]}, ${when(s.date)}</small></div>`).join('')}</td>` +
         `<td>${READONLY ? `<b>${esc(p.title)}</b>` : `<button type="button" class="bp-link" data-edit="${esc(p.title)}">${esc(p.title)}</button>`}<br><small>${esc([p.client, p.category].filter(Boolean).join(' \u00b7 '))}</small></td>` +
         `<td>${esc(p.director) || dash}</td><td>${cell('pre')}</td><td>${cell('dub')}</td><td>${cell('edit')}</td><td>${cell('mix')}</td><td>${mini}</td></tr>`;
     }).join('') + '</tbody></table></div>';
@@ -309,20 +319,25 @@ function wireBoxes(root) {
 const boxDay = id => { const v = $(id).value.trim(), t = parseDay(v); return t == null ? '' : Number.isNaN(t) ? v : isoOf(t); };
 
 // ---- add or edit a project
+// One line per thing handed in. A project with a single date need not say what it is.
+let SUBN = 0;
+const subRow = s => { const i = SUBN++; return `<div class="sr"><input type="text" list="c_subs" aria-label="What is due" value="${esc(s.name)}" placeholder="e.g. Dubbing" autocomplete="off">${dateBox('c_s' + i, 'Due date', s.date, 'e.g. 20 Jan')}<button type="button" class="bp-x" aria-label="Remove">${BP_X}</button></div>`; };
 function projectForm(title) {
   const p = title ? bpFind(title) : null, L = BOOT.lists;
   const opt = (list, cur, blank) => `<option value="">${blank}</option>` + list.filter(Boolean).map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const body = `<div class="f"><label for="c_title">Project name</label><input type="text" id="c_title" value="${p ? esc(p.title) : ''}" autocomplete="off"></div>` +
     `<div class="g2"><div class="f"><label for="c_client">Client</label><input type="text" id="c_client" list="c_clients" value="${p ? esc(p.client) : ''}" autocomplete="off"><datalist id="c_clients">${(BOOT.clients || []).map(c => `<option>${esc(c)}</option>`).join('')}</datalist></div>` +
-    `<div class="f"><label for="c_cat">Project category</label><select id="c_cat">${opt(L.categories, p && p.category, 'Choose')}</select></div></div>` +
+    `<div class="f"><label for="c_cat">Project category</label><input type="text" id="c_cat" value="${p ? esc(p.category) : ''}" placeholder="optional" autocomplete="off"></div></div>` +
     '<div class="bp-ph"><span></span><span class="hd">Start</span><span class="hd">End</span>' +
     BP_PH.map(([k, t]) => { const d = p ? bpDates(p, k) : { from: '', to: '' };
       return `<span><i class="bp-${k}"></i>${t}</span>${dateBox('c_' + k + '_from', t + ' start', d.from, 'e.g. 4 Jan')}${dateBox('c_' + k + '_to', t + ' end', d.to, 'e.g. 15 Jan')}`; }).join('') + '</div>' +
-    `<div class="g2"><div class="f"><label for="c_due">Submission date</label>${dateBox('c_due', 'Submission date', p ? p.deadline : '', 'e.g. 20 Jan')}</div>` +
-    `<div class="f"><label for="c_status">Production status</label><select id="c_status">${opt(L.statuses, p && p.prod_status, 'None')}</select></div></div>`;
+    '<datalist id="c_subs"><option>Dubbing</option><option>Subtitles</option><option>Dubbing batch 1</option><option>Dubbing batch 2</option></datalist>' +
+    `<div class="bp-sub"><div class="h"><span><i class="bp-duek"></i>Submission</span><span>Due date</span></div><div id="c_rows">${(p && bpSubs(p).length ? bpSubs(p) : [{ name: '', date: '' }]).map(subRow).join('')}</div><button type="button" class="bp-add" id="c_more">+ Add due date</button></div>` +
+    `<div class="f"><label for="c_status">Production status</label><select id="c_status">${opt(L.statuses, p && p.prod_status, 'None')}</select></div>`;
   const d = panel(p ? 'Edit project' : 'Add project', body, `<button class="btn primary">${p ? 'Save' : 'Add project'}</button>`, async () => {
     const v = { original_title: p ? p.title : '', title: $('c_title').value.trim(), client: $('c_client').value.trim(),
-      category: $('c_cat').value, prod_status: $('c_status').value, deadline: boxDay('c_due') };
+      category: $('c_cat').value.trim(), prod_status: $('c_status').value,
+      submissions: [...d.querySelectorAll('.sr')].map(r => { const [n, w] = r.querySelectorAll('input'); return { name: n.value.trim(), date: boxDay(w.id) }; }).filter(s => s.name || s.date) };
     BP_PH.forEach(([k]) => { v[k + '_from'] = boxDay('c_' + k + '_from'); v[k + '_to'] = boxDay('c_' + k + '_to'); });
     const r = await post('/api/save-overview', v);
     if (!r.ok) return errorList(r);
@@ -340,6 +355,10 @@ function projectForm(title) {
     else toast(r.moved ? `Saved. ${r.moved.join(', ')} moved with the dates.` : `Saved${named}.`, r.needs.length && r.moved ? [['Assign engineers', team[1]]] : []);
     return null;
   });
+  const lone = () => d.querySelector('#c_rows').classList.toggle('one', d.querySelectorAll('.sr').length === 1);
+  d.querySelector('#c_more').addEventListener('click', () => { $('c_rows').insertAdjacentHTML('beforeend', subRow({ name: '', date: '' })); const el = $('c_rows').lastElementChild; wireBoxes(el); lone(); el.querySelector('input').focus(); });
+  d.querySelector('#c_rows').addEventListener('click', e => { const x = e.target.closest('.bp-x'); if (x) { x.closest('.sr').remove(); lone(); } });
+  lone();
   d.querySelector('#c_title').focus();
 }
 
@@ -413,13 +432,15 @@ function wireTeamQueue() {
 function openCreative(title) {
   const p = bpFind(title);
   BP.open = title; BP.errs = [];
-  BP.draft = JSON.parse(JSON.stringify({ director: p.director, episodes: p.episodes, vocal_director: p.vocal_director, lyricist: p.lyricist, dub_linguist: p.dub_linguist, sub_linguist: p.sub_linguist }));
+  BP.draft = JSON.parse(JSON.stringify({ director: p.director, episodes: p.episodes, vocal_director: p.vocal_director, lyricist: p.lyricist, lyricist_due: p.lyricist_due || '', dub_linguist: p.dub_linguist, sub_linguist: p.sub_linguist }));
   if (!bpCurrent(p)) BP.past = true;
   BP.hot = title;
   goTo('creative');
   const f = $('q_director'); if (f) f.focus();
 }
-const lingText = l => !l.length ? '' : l[0].from ? '<div class="bp-ep">' + l.map(x => `<span>${x.from === x.to ? 'Ep ' + x.from : `Eps ${x.from}\u2013${x.to}`}</span><span>${esc(x.name)}</span>`).join('') + '</div>' : esc(l.map(x => x.name).join(', '));
+// A script's due date, under the name it is for.
+const dueText = d => d ? `<small class="du">due ${bpDm(d)}</small>` : '';
+const lingText = l => !l.length ? '' : l[0].from ? '<div class="bp-ep">' + l.map(x => `<span>${epsText(x)}</span><span>${esc(x.name)}${dueText(x.due)}</span>`).join('') + '</div>' : esc(l.map(x => x.name).filter(Boolean).join(', ')) + dueText(l[0].due);
 
 // The projects a list page shows: what is still ahead, or everything.
 function bpList() {
@@ -437,7 +458,7 @@ function renderCreative() {
     const open = BP.open === p.title && !READONLY;
     h += `<tr data-row="${esc(p.title)}"${open ? ' class="op"' : ''}><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td><td>${p.episodes || dash}</td>` +
       `<td>${p.director ? `<b>${esc(p.director)}</b>` : READONLY ? dash : `<button type="button" class="bp-add" data-cl="${esc(p.title)}">Assign</button>`}</td>` +
-      `<td>${lingText(p.dub_linguist) || dash}</td><td>${lingText(p.sub_linguist) || dash}</td><td>${esc(p.vocal_director) || dash}</td><td>${esc(p.lyricist) || dash}</td>` +
+      `<td>${lingText(p.dub_linguist) || dash}</td><td>${lingText(p.sub_linguist) || dash}</td><td>${esc(p.vocal_director) || dash}</td><td>${p.lyricist || p.lyricist_due ? esc(p.lyricist) + dueText(p.lyricist_due) : dash}</td>` +
       (READONLY ? '' : `<td class="r"><button type="button" class="btn small" data-cl="${esc(p.title)}" aria-expanded="${open}">${open ? 'Close' : 'Edit'}</button></td>`) + '</tr>';
     if (open) h += `<tr class="ed"><td colspan="8">${creativeForm()}</td></tr>`;
   });
@@ -446,13 +467,19 @@ function renderCreative() {
 function creativeForm() {
   const c = BP.draft;
   const text = (k, label, x) => `<div class="f"><label for="q_${k}">${label}</label><input type="text" id="q_${k}" data-c="${k}" value="${esc(c[k])}" autocomplete="off"${x || ''}></div>`;
+  let dn = 0;
+  const due = (path, v, label) => { const id = 'q_due' + dn++;
+    // A date it could not read stays in the box to be corrected.
+    const bad = v && !/^\d{4}-\d{2}-\d{2}$/.test(v);
+    return dateBox(id, label + ' script due', bad ? '' : v, 'Script due').replace('<input ', () => `<input data-due="${path}" ${bad ? 'class="bad" ' : ''}`)
+      .replace('value=""', () => `value="${bad ? esc(v) : ''}"`); };
   const ling = (k, label) => {
     const l = c[k], per = !!(l[0] && l[0].from !== undefined);
-    return `<div class="wide" role="group" aria-label="${label}"><div class="lh"><span>${label}</span><span class="bp-seg"><button type="button" class="btn small${per ? '' : ' on'}" data-per="${k}" data-v="0">One</button><button type="button" class="btn small${per ? ' on' : ''}" data-per="${k}" data-v="1">Per episode</button></span></div>` +
-      (per ? l.map((x, i) => `<div class="er"><input type="text" inputmode="numeric" aria-label="From episode" data-l="${k}.${i}.from" value="${esc(x.from)}"><span>to</span><input type="text" inputmode="numeric" aria-label="To episode" data-l="${k}.${i}.to" value="${esc(x.to)}"><input type="text" aria-label="Name" data-l="${k}.${i}.name" value="${esc(x.name)}" autocomplete="off"><button type="button" class="bp-x" data-rm="${k}.${i}" aria-label="Remove">${BP_X}</button></div>`).join('') + `<button type="button" class="bp-add" data-more="${k}">+ Add episodes</button>`
-        : `<input type="text" aria-label="${label}" data-l="${k}.0.name" value="${esc(l.map(x => x.name).join(', '))}" autocomplete="off">`) + '</div>';
+    return `<div class="wide" role="group" aria-label="${label}"><div class="lh"><span>${label}, script due</span><span class="bp-seg"><button type="button" class="btn small${per ? '' : ' on'}" data-per="${k}" data-v="0">One</button><button type="button" class="btn small${per ? ' on' : ''}" data-per="${k}" data-v="1">Per episode</button></span></div>` +
+      (per ? l.map((x, i) => `<div class="er"><input type="text" inputmode="numeric" aria-label="From episode" data-l="${k}.${i}.from" value="${esc(x.from)}"><span>to</span><input type="text" inputmode="numeric" aria-label="To episode" data-l="${k}.${i}.to" value="${esc(x.to)}"><input type="text" aria-label="Name" data-l="${k}.${i}.name" value="${esc(x.name)}" autocomplete="off">${due(`${k}.${i}`, x.due, label)}<button type="button" class="bp-x" data-rm="${k}.${i}" aria-label="Remove">${BP_X}</button></div>`).join('') + `<button type="button" class="bp-add" data-more="${k}">+ Add episodes</button>`
+        : `<div class="e1"><input type="text" aria-label="${label}" data-l="${k}.0.name" value="${esc(l.map(x => x.name).join(', '))}" autocomplete="off">${due(k + '.0', (l[0] || {}).due, label)}</div>`) + '</div>';
   };
-  return `<form class="bp-ced" id="clForm">${text('director', 'Director / Project Lead')}${text('episodes', 'Number of episodes', ' inputmode="numeric"')}${text('vocal_director', 'Vocal Director')}${text('lyricist', 'Lyricist')}` +
+  return `<form class="bp-ced" id="clForm">${text('director', 'Director / Project Lead')}${text('episodes', 'Number of episodes', ' inputmode="numeric"')}${text('vocal_director', 'Vocal Director')}<div class="f"><label for="q_lyricist">Lyricist, script due</label><div class="e1"><input type="text" id="q_lyricist" data-c="lyricist" value="${esc(c.lyricist)}" autocomplete="off">${due('lyricist', c.lyricist_due, 'Lyrics')}</div></div>` +
     `${ling('dub_linguist', 'Dub Linguist')}${ling('sub_linguist', 'Sub Linguist')}<div class="ac"><button class="btn small primary">Save</button><button type="button" class="btn small" data-cl="${esc(BP.open)}">Cancel</button><div class="bp-errs" role="alert">${BP.errs.map(x => `<div>${esc(x)}</div>`).join('')}</div></div></form>`;
 }
 function wireCreative() {
@@ -463,6 +490,8 @@ function wireCreative() {
   const f = $('clForm');
   if (f) {
     const c = BP.draft;
+    wireBoxes(f);
+    const syncDue = () => f.querySelectorAll('[data-due]').forEach(el => { const [k, i] = el.dataset.due.split('.'), v = boxDay(el.id); if (i === undefined) c.lyricist_due = v; else if (c[k][i] || v) (c[k][i] = c[k][i] || { name: '' }).due = v; });
     f.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.c) c[t.dataset.c] = t.value;
@@ -471,10 +500,11 @@ function wireCreative() {
     f.addEventListener('click', e => {
       const per = e.target.closest('[data-per]'), more = e.target.closest('[data-more]'), rm = e.target.closest('[data-rm]');
       if (!per && !more && !rm) return;
+      syncDue();
       const eps = parseInt(c.episodes, 10) || 1;
       if (per) {
-        const k = per.dataset.per, name = (c[k][0] || {}).name || '';
-        c[k] = per.dataset.v === '1' ? (c[k][0] && c[k][0].from !== undefined ? c[k] : [{ from: 1, to: eps, name }]) : [{ name }];
+        const k = per.dataset.per, name = (c[k][0] || {}).name || '', due = (c[k][0] || {}).due || '';
+        c[k] = per.dataset.v === '1' ? (c[k][0] && c[k][0].from !== undefined ? c[k] : [{ from: 1, to: eps, name, due }]) : [{ name, due }];
       } else if (more) {
         const l = c[more.dataset.more], s = (parseInt((l[l.length - 1] || {}).to, 10) || 0) + 1;
         l.push({ from: s, to: Math.max(s, eps), name: '' });
@@ -485,13 +515,15 @@ function wireCreative() {
       paint();
     });
     f.addEventListener('submit', async e => {
-      e.preventDefault();
+      e.preventDefault(); syncDue();
       const b = f.querySelector('.primary'); b.disabled = true; b.textContent = 'Saving\u2026';
       let r;
       try { r = await post('/api/set-creative', { title: BP.open, ...c }); } catch (x) { r = { ok: false }; }
       if (!r.ok) { BP.errs = errorList(r); paint(); return; }
       took(r); BP.open = null; BP.errs = []; BP.hot = r.title; paint();
-      toast(`${r.title}: creative team saved.`, r.creative.director ? [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]] : []);
+      const due = scriptDue(bpFind(r.title)), next = due.find(x => x.date >= bpToday()) || due[0];
+      toast(`${r.title}: creative team saved.`, (next ? [['Weekly Due Dates', () => { BP.hot = r.title; BP.wd = 'week'; BP.week = bpMon(bpT(next.date)); goTo('weekly'); }]] : [])
+        .concat(r.creative.director ? [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]] : []));
     });
   }
   bpFlash();
@@ -501,7 +533,7 @@ function wireCreative() {
 
 // The due dates every project brings with it, from its own dates.
 const ownDue = p => BP_PH.slice(1).map(([k, label]) => ({ k, date: bpDates(p, k).to, name: label + ' ends' })).filter(x => x.date)
-  .concat(p.deadline ? [{ k: 'due', date: p.deadline, name: 'Submission due' }] : []);
+  .concat(bpSubs(p).map(s => ({ k: 'due', date: s.date, name: esc(subName(s)) + ' due' })));
 
 function renderWeekly() {
   const seg = (v, t) => `<button class="btn small${BP.wd === v ? ' on' : ''}" data-wd="${v}" aria-pressed="${BP.wd === v}">${t}</button>`;
@@ -515,25 +547,29 @@ function renderWeekly() {
   const item = (p, x) => { const i = p.deliverables.indexOf(x), t = `${esc(x.name)}${x.note ? `<small>${esc(x.note)}</small>` : ''}`;
     return READONLY ? `<div class="dv man">${t}</div>` : `<button type="button" class="dv man" data-dv="${esc(p.title)}" data-i="${i}">${t}</button>`; };
 
+  const scr = (p, x) => { const t = `${x.name}${x.note ? `<small>${esc(x.note)}</small>` : ''}`;
+    return READONLY ? `<div class="dv scr">${t}</div>` : `<button type="button" class="dv scr" data-scr="${esc(p.title)}">${t}</button>`; };
+
   if (BP.wd === 'all') {
     if (!list.length) return h + '<div class="bp-none box">No projects yet</div>';
     const day = d => d ? `${DAY_NAMES[(new Date(bpT(d)).getUTCDay() + 6) % 7]} ${bpDm(d)}` : '<span class="bp-dim">\u2013</span>';
-    return h + '<div class="bp-tw"><table class="bp-t"><thead><tr><th>Project</th><th>Recording ends</th><th>Editing ends</th><th>Mixing ends</th><th>Submission due</th><th class="wide">Other deliverables</th></tr></thead><tbody>' +
-      list.map(p => `<tr data-row="${esc(p.title)}"><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td>${['dub', 'edit', 'mix'].map(k => `<td class="nw">${day(bpDates(p, k).to)}</td>`).join('')}<td class="nw"><b>${day(p.deadline)}</b></td>` +
+    return h + '<div class="bp-tw"><table class="bp-t"><thead><tr><th>Project</th><th>Recording ends</th><th>Editing ends</th><th>Mixing ends</th><th>Submission due</th><th>Scripts due</th><th class="wide">Other deliverables</th></tr></thead><tbody>' +
+      list.map(p => `<tr data-row="${esc(p.title)}"><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td>${['dub', 'edit', 'mix'].map(k => `<td class="nw">${day(bpDates(p, k).to)}</td>`).join('')}<td><div class="dl">${bpSubs(p).map(s => `<b class="nw">${day(s.date)}</b><span>${esc(s.name)}</span>`).join('') || day('')}</div></td><td><div class="dl">${scriptDue(p).map(x => `<span class="nw">${day(x.date)}</span>${scr(p, x)}`).join('')}</div>${scriptDue(p).length ? '' : day('')}</td>` +
         `<td><div class="dl">${p.deliverables.map(x => `<span class="nw">${day(x.date)}</span>${item(p, x)}`).join('')}</div>${READONLY ? (p.deliverables.length ? '' : '<span class="bp-dim">\u2013</span>') : `<button type="button" class="bp-add" data-new="${esc(p.title)}">+ Add</button>`}</td></tr>`).join('') + '</tbody></table></div>';
   }
   const inWeek = d => d >= ds[0] && d <= ds[6];
-  const rows = BOOT.projects.filter(p => p.status !== 'Cancelled' && ownDue(p).concat(p.deliverables).some(x => inWeek(x.date))).sort(byDue);
+  const rows = BOOT.projects.filter(p => p.status !== 'Cancelled' && ownDue(p).concat(scriptDue(p), p.deliverables).some(x => inWeek(x.date))).sort(byDue);
   if (!rows.length) return h + '<div class="bp-none box">Nothing due this week</div>';
   return h + `<div class="bp-tw"><table class="bp-t wk"><thead><tr><th>Project</th>${ds.map((d, i) => `<th class="${d === bpToday() ? 'now' : ''}">${DAY_NAMES[i]} ${bpDm(d)}</th>`).join('')}</tr></thead><tbody>` +
     rows.map(p => `<tr data-row="${esc(p.title)}"><td><b>${esc(p.title)}</b><br><small>${esc(p.client)}</small></td>${ds.map((d, i) => `<td class="${i > 4 ? 'we' : ''}">` +
-      ownDue(p).filter(x => x.date === d).map(x => `<div class="dv bp-${x.k}">${x.name}</div>`).join('') + p.deliverables.filter(x => x.date === d).map(x => item(p, x)).join('') +
+      ownDue(p).filter(x => x.date === d).map(x => `<div class="dv bp-${x.k}">${x.name}</div>`).join('') + scriptDue(p).filter(x => x.date === d).map(x => scr(p, x)).join('') + p.deliverables.filter(x => x.date === d).map(x => item(p, x)).join('') +
       (READONLY ? '' : `<button type="button" class="plus" data-new="${esc(p.title)}" data-d="${d}" aria-label="Add a deliverable for ${esc(p.title)}, ${bpDm(d)}">+ Add</button>`) + '</td>').join('')}</tr>`).join('') + '</tbody></table></div>';
 }
 function wireWeekly() {
   const on = (sel, fn) => document.querySelectorAll('#view ' + sel).forEach(b => b.addEventListener('click', () => fn(b)));
   on('[data-wd]', b => { BP.wd = b.dataset.wd; paint(); });
   on('[data-week]', b => { const n = +b.dataset.week; BP.week = n ? (BP.week == null ? bpMon(bpT(bpToday())) : BP.week) + n * 7 * BP_DAY : null; paint(); });
+  on('[data-scr]', b => openCreative(b.dataset.scr));
   on('[data-new]', b => deliverableForm(b.dataset.new, null, b.dataset.d));
   on('[data-dv]', b => deliverableForm(b.dataset.dv, bpFind(b.dataset.dv).deliverables[+b.dataset.i]));
   if ($('wdAdd')) $('wdAdd').addEventListener('click', () => deliverableForm(null, null, ''));

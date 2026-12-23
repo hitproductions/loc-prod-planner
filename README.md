@@ -15,7 +15,9 @@ works out who does each phase and when, without double-booking anyone.
 
 **Overview Calendar → + Add project.**
 
-Fill in the name, client, category, submission date, and **when each phase runs** (see below).
+Fill in the name, client, submission date, and **when each phase runs** (see below). Category is
+optional and typed freely. **+ Add due date** adds another submission, such as a second batch or
+subtitles, each with its own label.
 The project then waits on **Technical Team** for its engineers: pick them there, or leave Auto,
 and press **Assign**.
 
@@ -156,7 +158,7 @@ whole picture.
 A project is added **once**, on the Overview Calendar, and is on every page from then on.
 
 - **Overview Calendar**: every project's pre-production, recording, editing, mixing and
-  submission date, in order of submission. **1 Year** shows the weeks (the arrows go earlier and
+  submission dates, in order of the last one. **1 Year** shows the weeks (the arrows go earlier and
   later, **Fit whole year** puts it all on one screen); **Monthly** lists what is due that month.
   The director stands at the start of the timeline and the engineers on their phases. Planners
   also keep leave and holidays here.
@@ -164,9 +166,14 @@ A project is added **once**, on the Overview Calendar, and is on every page from
   engineers** and nothing is booked until someone picks names (or leaves Auto) and presses
   **Assign**. A re-plan never books a project that is still waiting.
 - **Creative Leads**: director or project lead, number of episodes, dub and sub linguists (one, or
-  per episode), vocal director and lyricist. Only the director shows on the calendar.
-- **Weekly Due Dates**: when recording, editing and mixing end and the submission is due, filled in
-  from the calendar, plus any other deliverable typed in. None of the extras show on the calendar.
+  per episode), vocal director and lyricist, and when each linguist's or lyricist's script is due.
+  Only the director shows on the calendar.
+- **Weekly Due Dates**: when recording, editing and mixing end and each submission is due, filled in
+  from the calendar, and when each script is due, filled in from Creative Leads, plus any other
+  deliverable typed in. None of the extras show on the calendar.
+
+A project with several submission dates counts the **last** one as its deadline when booking.
+Changing the deadline on Technical Team moves that last date only.
 
 When dates change after engineers are assigned, the **same people move to the new weeks**, and only
 for the phases that moved. If that takes someone over the project limit, the message says who and

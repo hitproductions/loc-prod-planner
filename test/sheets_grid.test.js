@@ -115,6 +115,13 @@ function sourceOn(sheet) {
      JSON.stringify(g.dub_linguist) === JSON.stringify(c.creative.dub_linguist) && g.sub_linguist[0].name === 'Writer C' &&
      JSON.stringify(g.deliverables) === JSON.stringify([d.item]), JSON.stringify(g));
   ok('and nothing written since blanked the calendar dates', g.dub_to === '2027-08-27' && g.category === 'Anime \u00b7 Series');
+  await step(actions.setCreative(bk, { title: 'Calendar Probe', director: 'Director A', episodes: 8, lyricist: '', lyricist_due: '',
+    dub_linguist: [{ from: 1, to: 4, name: 'Writer A', due: '2027-08-04' }, { from: 5, to: 8, name: 'Writer B' }], sub_linguist: [{ name: 'Writer C' }] }));
+  const v = await step(actions.saveOverview(bk, { original_title: 'Calendar Probe', title: 'Calendar Probe', client: 'Client A', category: 'Premium', prod_status: 'VO Dub',
+    submissions: [{ name: 'Dubbing', date: '2027-09-15' }, { name: 'Subtitles', date: '2027-09-22' }], pre_from: '2027-08-02', pre_to: '2027-08-06', dub_from: '2027-08-09', dub_to: '2027-08-27' }));
+  const z = find('Calendar Probe') || {};
+  ok('several submission dates and a script date are read back from the sheet', v.ok && z.deadline === '2027-09-22' && z.category === 'Premium' &&
+     z.submissions.map(x => x.name + x.date).join() === 'Dubbing2027-09-15,Subtitles2027-09-22' && z.scripts.length === 1 && z.scripts[0].name === 'Writer A', JSON.stringify(v.errors || z));
   ok('the other project\u2019s row is untouched', JSON.stringify(q.tabs.Projects.grid[2].slice(0, 30)) === was);
 
   console.log(`\n${pass} passed, ${fail} failed`);
