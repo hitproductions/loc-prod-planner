@@ -202,8 +202,11 @@ function saveProject(book, payload) {
   const others = (book.projects || []).map(x => x.project_title)
     .filter(t => !original || T.key(t) !== T.key(original));
   const title = original && T.key(wanted) === T.key(original) ? wanted : T.uniqueTitle(wanted, others);
+  // Every submission date, or from a page opened before the form had them, the one deadline.
+  const subs = p.submissions === undefined ? null : D.cleanSubmissions(p.submissions);
+  if (subs && subs.errors.length) return { ok: false, errors: subs.errors, at: subs.at };
   const raw = {
-    project_title: title, client: p.client, deadline: p.deadline,
+    project_title: title, client: p.client, deadline: subs ? subs.list[subs.list.length - 1].date : p.deadline,
     dub_from: p.dub_from, dub_to: p.dub_to, edit_from: p.edit_from, edit_to: p.edit_to,
     mix_from: p.mix_from, mix_to: p.mix_to,
     mix_level_required: p.mix_level,
@@ -231,13 +234,14 @@ function saveProject(book, payload) {
     norm.errors = norm.errors.filter(e => !/At least one phase must have weeks/.test(e));
     norm.errors.push('Enter a start and end date for each phase the project has.');
   }
-  if (norm.errors.length) return { ok: false, errors: norm.errors };
+  if (norm.errors.length) return { ok: false, errors: norm.errors.map(calendarWords) };
   // What the other pages know about this project (category, creative team, deliverables)
   // rides along untouched: this form does not show it, so it must not blank it.
   const before = (book.projects || []).find(x => x.project_title === (original || norm.project.project_title));
   const project = { ...norm.project, ...(before ? D.carry(before) : {}) };
-  // This form has one Deadline: whatever was due that day moves with it, the rest stay put.
-  if (before) {
+  if (subs) project.submissions = subs.list.length === 1 && !subs.list[0].name ? [] : subs.list;
+  // One deadline only: whatever was due that day moves with it, the rest stay put.
+  else if (before) {
     const sub = D.moveDeadline(before, project.deadline);
     if (sub.late.length) {
       return { ok: false, errors: sub.late.map(x => `${x.name || 'A submission'} is due ${x.date}, after this deadline. Change it on the Overview Calendar.`) };

@@ -88,9 +88,9 @@ Colours are the tracker's:
 
 | | |
 |---|---|
-| amber | Dub |
-| blue | Edit |
-| pink | Mix |
+| amber | Recording |
+| blue | Editing |
+| pink | Mixing |
 | solid red | the deadline week |
 | **red outline** | that engineer is over the limit: more than 3 projects that week |
 | dotted outline | someone you picked by hand |
@@ -108,7 +108,7 @@ purpose:
   weeks read as `11/02 - 11/08`, with a rule at each quarter.
 
 Each booking is a taller box that says what it is: the project, the phase and which week
-of the booking it is (**Dub · wk 2/3**). A key above the grid explains the colours,
+of the booking it is (**Recording · wk 2/3**). A key above the grid explains the colours,
 "4 at once" (over the limit) and "By hand".
 
 **On a phone** the engineer view has a switch at the top. It opens on **Week**.
@@ -188,8 +188,9 @@ end of **Projects**, added by the first save, and on the **Time off** tab.
 ## Finding a project
 
 Projects are listed by deadline, **soonest first**. Those whose deadline has passed come
-after, under a *Deadline passed* heading, most recent first. The **A–Z** button sorts by
-title instead; **Deadline** switches back.
+after, under a *Submission passed* heading, most recent first. The **A–Z** button sorts by
+title instead; **Submission** switches back. Every submission date is listed,
+and all of them can be changed in the form; add, rename or remove one on the Overview Calendar.
 
 The **search box** narrows the list as you type. Every word has to appear somewhere in the
 row, in any order: `kyle nov` finds Kyle's November work. It looks at the title, client,
@@ -246,7 +247,7 @@ and level preference ahead of balancing total workload.
 ### Phase dates (since 15 Oct 2026)
 
 Every project saved from the form states **when each phase runs**: a start and end date
-for Dub, Edit and Mix. Leave a phase blank if the project doesn't have it. Dates snap to
+for Recording, Editing and Mixing. Leave a phase blank if the project doesn't have it. Dates snap to
 their Monday–Sunday week. Any phase may overlap any other (dub, edit and mix); a phase just can't start before the
 one it follows has started (edit not before the dub, mix not before the edit), and
 everything ends by the deadline. The planner never moves these dates — plotting and

@@ -1606,7 +1606,7 @@ section('Every phase may overlap every other, through the real save path (Tara, 
   ok('with the mix on someone who is not also recording or editing those weeks', mixer.every(m => !rec.includes(m)),
      rec.join(',') + ' / ' + mixer.join(','));
   const bad = actions.saveProject(book, { ...same, edit_from: '2026-10-26' });
-  ok('an edit starting before the dub starts is still refused', !bad.ok && bad.errors.some(e => /Edit cannot start before the dub/.test(e)),
+  ok('an edit starting before the dub starts is still refused', !bad.ok && bad.errors.some(e => /Editing cannot start before recording/.test(e)),
      JSON.stringify(bad.errors));
 }
 
@@ -1977,10 +1977,10 @@ section('The form reads and checks typed dates (webapp/public/dates.js)');
   const base = [['2 Nov', '22 Nov'], ['16 Nov', '29 Nov'], ['23 Nov', '6 Dec']];
   ok('dub, edit and mix overlapping is accepted', errs(chk(...base)) === '', errs(chk(...base)));
   ok('all three over the same weeks is accepted', errs(chk(['2 Nov', '29 Nov'], ['2 Nov', '29 Nov'], ['2 Nov', '29 Nov'])) === '');
-  ok('an edit starting before the dub is refused', /Edit cannot start before the dub/.test(errs(chk(['9 Nov', '29 Nov'], ['2 Nov', '22 Nov'], [null, null]))));
-  ok('a mix starting before the edit is refused', /Mix cannot start before the edit/.test(errs(chk(['2 Nov', '8 Nov'], ['16 Nov', '29 Nov'], ['9 Nov', '6 Dec']))));
-  ok('with no edit, a mix starting before the dub is refused', /Mix cannot start before the dub/.test(errs(chk(['9 Nov', '29 Nov'], [null, null], ['2 Nov', '6 Dec']))));
-  ok('a phase running past the deadline is refused', /Ends after the deadline/.test(errs(chk(...base, '25 Nov 2026'))));
+  ok('an edit starting before the dub is refused', /Editing cannot start before recording/.test(errs(chk(['9 Nov', '29 Nov'], ['2 Nov', '22 Nov'], [null, null]))));
+  ok('a mix starting before the edit is refused', /Mixing cannot start before editing/.test(errs(chk(['2 Nov', '8 Nov'], ['16 Nov', '29 Nov'], ['9 Nov', '6 Dec']))));
+  ok('with no edit, a mix starting before the dub is refused', /Mixing cannot start before recording/.test(errs(chk(['9 Nov', '29 Nov'], [null, null], ['2 Nov', '6 Dec']))));
+  ok('a phase running past the deadline is refused', /Ends after the submission date/.test(errs(chk(...base, '25 Nov 2026'))));
   ok('a phase ending in the deadline\u2019s own week is fine', errs(chk(...base, '1 Dec 2026')) === '', errs(chk(...base, '1 Dec 2026')));
   ok('a start with no end is refused', /needs both/.test(errs(chk(['2 Nov', null], [null, null], [null, null]))));
   ok('an end before its start is refused', /ends before it starts/.test(errs(chk(['22 Nov', '2 Nov'], [null, null], [null, null]))));
@@ -2611,6 +2611,16 @@ section('Read-only instance: the refusal is on the server, not in the page');
   ok('a dubbing submission before recording saves and says so', early.ok && early.clashes.some(c => /Dubbing batch 1/.test(c) && /before recording/.test(c)), JSON.stringify(early));
   ok('a submission on a holiday says which', sub([{ name: '', date: '2027-09-15' }], [{ type: 'Holiday', who: '', from: '2027-09-15', to: '2027-09-15', note: 'Studio day' }]).clashes.some(c => /Studio day/.test(c)));
   ok('ordinary dates say nothing', sub([{ name: '', date: '2027-09-15' }]).clashes.length === 0);
+
+  // ---- the project form sends every submission date
+  const form = { ...base, original_title: base.title, mix_level: 'Advanced' };
+  const many = act.saveProject(b0, { ...form, submissions: [{ name: 'Subtitles', date: '2027-09-22' }, { name: 'Dubbing', date: '2027-09-15' }] });
+  ok('the project form saves every submission, the last as the deadline', many.ok && many.project.deadline === '2027-09-22' &&
+     many.project.submissions.map(x => x.name).join() === 'Dubbing,Subtitles', JSON.stringify(many.project && many.project.submissions));
+  ok('a bad one is refused by name', /Dubbing/.test((act.saveProject(b0, { ...form, submissions: [{ name: 'Dubbing', date: 'soon' }, { name: 'Subtitles', date: '2027-09-22' }] }).errors || []).join()));
+  const run = act.saveProject(b0, { ...form, submissions: [{ name: '', date: '2027-08-20' }] });
+  ok('and its errors use the calendar\u2019s words', !run.ok && !/\b(Dub|Edit|Mix)\b|deadline/.test(run.errors.join(' ')), JSON.stringify(run.errors));
+  ok('dates sent the old way still work', act.saveProject(b0, { ...form, deadline: '2027-09-15', submissions: undefined }).ok);
 
   // ---- which box
   const box = (r, re) => { const e = (r.errors || []).find(x => re.test(x)); return e && r.at && r.at[e]; };

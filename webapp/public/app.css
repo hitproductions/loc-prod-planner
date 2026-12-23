@@ -413,14 +413,14 @@ table.projects tr[hidden]{display:none}
 .runs{white-space:nowrap}
 
 /* ---- Add project: one line per phase, with the weeks side by side ------------------- */
-.top5{display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr 1.1fr; gap:14px; align-items:end}
+.top5{display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr 1.1fr; gap:14px; align-items:start}
 @media (max-width:1000px){.top5{grid-template-columns:repeat(2,1fr)}}
 .phases2{display:grid; grid-template-columns:minmax(500px,540px) 1fr; gap:28px; margin-top:20px;
   padding-top:16px; border-top:1px solid #E6E5E1}
 @media (max-width:1100px){.phases2{grid-template-columns:1fr}}
 .lab{font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:var(--fg2);
   display:block; margin-bottom:4px}
-.ph{display:grid; grid-template-columns:62px 142px 14px 142px 1fr; gap:6px; align-items:center; margin-bottom:8px}
+.ph{display:grid; grid-template-columns:92px 142px 14px 142px 1fr; gap:6px; align-items:center; margin-bottom:8px}
 .ph .name{display:flex; align-items:center; gap:7px; font-weight:700; font-size:13px}
 .ph .arrow{color:var(--fg3); text-align:center}
 .ph .snap{font-size:12px; color:var(--fg2); font-variant-numeric:tabular-nums; white-space:nowrap}
@@ -1120,7 +1120,7 @@ body:has(.pg) main{padding-bottom:0}
 .pg-zoom button:disabled{color:var(--line); cursor:default}
 .pg-zoom button[aria-pressed="true"]{background:var(--black); color:#fff}
 .pg-zoom button:focus-visible{outline:3px solid var(--red); outline-offset:2px}
-.pg .pw-key{align-items:center}
+.pg .pw-key{align-items:center; gap:6px 8px}
 .pw.pg .gridwrap{touch-action:pan-x pan-y}
 
 /* ---- The blueprint's pages (Tara, 2026-12-22): Overview Calendar, Creative Leads, Weekly
@@ -1277,3 +1277,10 @@ body:has(.pg) main{padding-bottom:0}
 .bp-toast.warn{align-items:flex-start}.bp-toast b{display:block; margin-top:4px}
 .bp-toast .tx{flex:none; padding:4px; line-height:0}
 .bp-t.wk th small{display:block; font-weight:400; font-size:11px; color:#D6D6D3; white-space:normal}.bp-t.wk td.hol{background:#ECECEA}
+/* Technical Team in the calendar's words, with every submission date (2026-12-23) */
+table.projects td.subs{white-space:nowrap}
+table.projects td.subs div{display:grid; grid-template-columns:88px auto; gap:6px; align-items:baseline}
+table.projects td.subs div + div{margin-top:3px}
+table.projects td.subs small{font-size:12.5px; color:var(--fg2)}
+.fsubs .dbox + label{margin-top:10px}
+.formactions .bp-ask{width:auto; flex:1}.formactions [hidden]{display:none}
