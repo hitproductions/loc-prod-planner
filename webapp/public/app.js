@@ -714,7 +714,7 @@ function renderProjects() {
     h += `<tr data-title="${esc(p.title)}" data-q="${esc(q)}"${hide ? ' hidden' : ''}` +
       `${cls ? ` class="${cls}"` : ''}>` +
       `<td class="subs">${bpSubs(p).map(s => `<div>${esc(shortDate(s.date))}${s.name ? `<small>${esc(s.name)}</small>` : ''}</div>`).join('')}</td>` +
-      `<td><b>${esc(p.title)}</b>${p.series ? `<div class="muted-inline">${esc(p.series)}</div>` : ''}</td><td>${esc(p.client)}</td>` +
+      `<td><button type="button" class="rowopen" data-open="${esc(p.title)}"><b>${esc(p.title)}</b></button>${p.series ? `<div class="muted-inline">${esc(p.series)}</div>` : ''}</td><td>${esc(p.client)}</td>` +
       `<td>${runsCell(p)}</td><td>${esc(who('Dub'))}</td><td>${esc(who('Mix'))}</td>` +
       `<td>${flags}</td>` +
       // A frozen project has to be obvious while scanning a long list, which a chip
@@ -764,7 +764,9 @@ function wireProjects() {
   if (td) td.addEventListener('click', () => leaveForm(() => { SHOW_DONE = !SHOW_DONE; paint(); }));
   document.querySelectorAll('[data-sort]').forEach(b =>
     b.addEventListener('click', () => leaveForm(() => { SORT = b.dataset.sort; paint(); })));
-  document.querySelectorAll('table.projects tbody tr').forEach(tr =>
+  // Rows with a project only: the "Submission passed" divider is a row too. The title is a real
+  // button, so the keyboard opens a row the same way a click anywhere on it does.
+  document.querySelectorAll('table.projects tbody tr[data-title]').forEach(tr =>
     tr.addEventListener('click', () => leaveForm(() => openForm(tr.dataset.title))));
 
   // Wired AFTER the row handler and stopping propagation, or locking a project would
@@ -772,12 +774,11 @@ function wireProjects() {
   document.querySelectorAll('[data-ghost]').forEach(btn =>
     btn.addEventListener('click', async () => {
       const title = btn.dataset.ghost;
-      if (!confirm(`Clear ${title}?\n\nIts bookings come off the schedule and those ` +
-        'weeks go back to the engineers. Do this only if the project is really gone \u2014 ' +
-        'if it was renamed, relink it in the spreadsheet instead.')) return;
+      if (!await ask(`Clear ${title}?`, ['Its bookings come off the schedule and those weeks go back to the engineers.',
+        'If it was renamed, relink it in the spreadsheet instead.'], 'Clear bookings', 'Keep them', true)) return;
       btn.disabled = true;
       const r = await post('/api/clear-ghosts', { projects: [title] });
-      if (!r.ok) { btn.disabled = false; alert(r.error); return; }
+      if (!r.ok) { btn.disabled = false; oops(r.error); return; }
       BOOT = r.boot; SCHED = r.schedule || SCHED;
       paint();
     }));
@@ -789,7 +790,7 @@ function wireProjects() {
       const to = btn.dataset.now !== '1';
       btn.disabled = true;
       const r = await post('/api/set-lock', { title, locked: to });
-      if (!r.ok) { btn.disabled = false; alert(r.error); return; }
+      if (!r.ok) { btn.disabled = false; oops(r.error); return; }
       BOOT = r.boot; SCHED = r.schedule || SCHED;
       paint();
     }));
@@ -882,7 +883,7 @@ function renderReport() {
       const vs = d === null ? '\u2014'
         : d === 0 ? 'on the day'
         : d > 0 ? `${d} day${d === 1 ? '' : 's'} early`
-        : `<b style="color:var(--red)">${-d} day${d === -1 ? '' : 's'} late</b>`;
+        : `<b style="color:var(--red-t)">${-d} day${d === -1 ? '' : 's'} late</b>`;
       let flags = '';
       if (p.music) flags += '<span class="chip">music</span>';
       if (p.special) flags += '<span class="chip">special</span>';
@@ -914,10 +915,10 @@ function renderReport() {
 
 function wireReport() {
   document.querySelectorAll('[data-done]').forEach(btn => btn.addEventListener('click', async () => {
-    if (!confirm(`Mark ${btn.dataset.done} complete?\n\nIt drops out of the list and re-plan leaves it alone. Its bookings stay on the schedule.`)) return;
+    if (!await ask(`Mark ${btn.dataset.done} complete?`, ['It drops out of the list and re-plan leaves it alone.', 'Its bookings stay on the schedule.'], 'Mark complete')) return;
     btn.disabled = true;
     const r = await post('/api/set-status', { title: btn.dataset.done, status: 'Complete' });
-    if (!r.ok) { alert(r.error); btn.disabled = false; return; }
+    if (!r.ok) { oops(r.error); btn.disabled = false; return; }
     absorb(r); REPORT = null; loadReport(MONTH);
   }));
   const m = $('rMonth');
@@ -977,7 +978,8 @@ function renderHistory() {
     evs.map(e => `<tr data-ev="${e.index}" data-k="${esc(e.action)}" data-q="${esc(histText(e))}"` +
         `${histShown(e) ? '' : ' hidden'}${OPENED && OPENED.event &&
         OPENED.event.index === e.index ? ' class="on"' : ''}>` +
-      `<td>${esc(shortDate(String(e.at).slice(0, 10)))} · ${esc(String(e.at).slice(11, 16))}</td><td>${esc(String(e.summary || e.action).replace(/\b\d{4}-\d\d-\d\d\b/g, x => shortDate(x)))}</td>` +
+      `<td>${esc(shortDate(String(e.at).slice(0, 10)))} · ${esc(String(e.at).slice(11, 16))}</td><td><button type="button" class="rowopen" data-open="${e.index}"${OPENED && OPENED.event && OPENED.event.index === e.index ? ' aria-current="true"' : ''}>` +
+        `${esc(String(e.summary || e.action).replace(/\b\d{4}-\d\d-\d\d\b/g, x => shortDate(x)))}</button></td>` +
       `<td class="muted">${esc(String(e.by || '').split('@')[0])}</td>` +
       `<td>${e.index === HISTORY.latest
         ? '<span class="chip">most recent</span>' : ''}</td></tr>`).join('') +
@@ -1051,12 +1053,11 @@ function wireHistory() {
     tr.addEventListener('click', () => loadHistory(tr.dataset.ev)));
   const b = $('hRoll');
   if (b) b.addEventListener('click', async () => {
-    if (!confirm('Roll this back?\n\n' + (OPENED.event.summary || OPENED.event.action) +
-                 '\n\nThe rows it wrote are retired and the ones it replaced come back. ' +
-                 'Nothing is deleted.')) return;
+    if (!await ask('Roll this back?', [OPENED.event.summary || OPENED.event.action,
+      'The rows it wrote are retired and the ones it replaced come back. Nothing is deleted.'], 'Roll back', 'Leave it', true)) return;
     b.disabled = true;
     const r = await post('/api/rollback', { index: OPENED.event.index });
-    if (!r.ok) { alert(r.error); b.disabled = false; return; }
+    if (!r.ok) { oops(r.error); b.disabled = false; return; }
     absorb(r);
     HISTORY = null; OPENED = null;
     loadHistory();
@@ -1342,7 +1343,7 @@ function demandCard(a, role, title, pool, supply, reserve) {
     // with a decision attached
     if (over) {
       g += `<text x="${(x(i) + bw / 2).toFixed(1)}" y="${(y(v) - 5).toFixed(1)}" font-size="11" ` +
-        `font-weight="700" text-anchor="middle" fill="var(--red)">+${w[oKey]}</text>`;
+        `font-weight="700" text-anchor="middle" fill="var(--red-t)">+${w[oKey]}</text>`;
     }
   });
   // the supply threshold, labelled at the right so it never sits on top of the bars
@@ -1371,7 +1372,7 @@ function freeCard(a) {
   const rows = a.weeks.slice(0, 10).map(w => {
     const rec = w.recedit_free_names || [], mix = w.adv_mix_free_names || [];
     const cell = list => list.length
-      ? esc(list.join(', ')) : '<b style="color:var(--red)">nobody free</b>';
+      ? esc(list.join(', ')) : '<b style="color:var(--red-t)">nobody free</b>';
     return `<tr><td>${esc(w.label)}</td><td>${cell(rec)}</td><td>${cell(mix)}</td></tr>`;
   }).join('');
   return '<div class="card"><div class="t">Who is free, week by week</div>' +
@@ -1415,7 +1416,7 @@ function heatmapCard(a) {
         qs.map(q => {
           const v = (a.by_quarter[q] || {})[n] || 0;
           return `<td class="cell" style="background:${shade(v)}` +
-            `${v / peak > 0.6 ? ';color:#fff' : ''}">${v || ''}</td>`;
+            `${v / peak >= 0.7 ? ';color:#fff' : ''}">${v || ''}</td>`;
         }).join('') +
         `<td class="n"><b>${a.per_engineer[n]}</b>` +
         (load.double_booked ? ` <span class="chip warn">${load.double_booked} doubled</span>` : '') +
@@ -1564,11 +1565,11 @@ async function applyReplan() {
 // "Roll this back" under an applied re-plan: the apply is the most recent change, so it is the
 // one the log will undo. Asks first, like every other rollback.
 async function rollReplanBack() {
-  if (!confirm('Roll this re-plan back?\n\nThe rows it wrote are retired and the ones it replaced come back. Nothing is deleted.')) return;
+  if (!await ask('Roll this re-plan back?', ['The rows it wrote are retired and the ones it replaced come back. Nothing is deleted.'], 'Roll back', 'Leave it', true)) return;
   $('rpRoll').disabled = true;
   const h = await get('/api/history');
   const r = await post('/api/rollback', { index: h.latest });
-  if (!r.ok) { alert(r.error); $('rpRoll').disabled = false; return; }
+  if (!r.ok) { oops(r.error); $('rpRoll').disabled = false; return; }
   absorb(r);
   HISTORY = null; RP_DONE = null; REPLAN = null;
   $('rpOut').innerHTML = '<div class="sum calm"><div class="v"><div class="s">Rolled back. The old rows are active again.</div></div></div>';
@@ -1944,19 +1945,19 @@ function openForm(title) {
   wireSeries(p);
 
   $('formHost').scrollIntoView({ block: 'nearest' });
+  if (KEYED) $('f_title').focus({ preventScroll: true });
   $('f_check').addEventListener('click', () => submitForm(p, true));
   $('f_save').addEventListener('click', () => submitForm(p, false));
-  $('f_close').addEventListener('click', () => leaveForm(() => { closeCal(); $('formHost').innerHTML = ''; }));
+  $('f_close').addEventListener('click', () => leaveForm(() => { closeCal(); $('formHost').innerHTML = ''; restoreFocus(); }));
   FORM_WAS = formState();
   if ($('f_cancel')) $('f_cancel').addEventListener('click', async () => {
     const to = p.status === 'Cancelled' ? '' : 'Cancelled';
     // Cancelling frees the weeks, so it is the one status change that alters the
     // schedule. Say so before doing it.
-    if (!confirm(to
-      ? `Cancel ${p.title}?\n\nIts weeks go back to the engineers holding them and it ` +
-        'drops out of the list. The project row stays.'
-      : `Reinstate ${p.title}?\n\nIt has no schedule any more — use Save & re-plot, or ` +
-        'a re-plan, to give it one.')) return;
+    if (!(to
+      ? await ask(`Cancel ${p.title}?`, ['Its weeks go back to the engineers holding them and it drops out of the list. The project row stays.'],
+        'Cancel project', 'Keep project', true)
+      : await ask(`Reinstate ${p.title}?`, ['It has no schedule any more. Use Save & re-plot, or a re-plan, to give it one.'], 'Reinstate'))) return;
     const r = await post('/api/set-status', { title: p.title, status: to });
     if (!r.ok) { $('f_out').innerHTML = `<div class="msg">${esc(r.error)}</div>`; return; }
     BOOT = r.boot; SCHED = r.schedule || SCHED;
@@ -1966,10 +1967,9 @@ function openForm(title) {
 
   if ($('f_lock')) $('f_lock').addEventListener('click', async () => {
     const to = !p.locked;
-    if (!confirm(to
-      ? `Lock ${p.title}?\n\nRe-plan will leave its schedule exactly where it is. ` +
-        'You can still move a week by hand.'
-      : `Unlock ${p.title}?\n\nRe-plan can move it again.`)) return;
+    if (!(to
+      ? await ask(`Lock ${p.title}?`, ['Re-plan will leave its schedule exactly where it is. You can still move a week by hand.'], 'Lock')
+      : await ask(`Unlock ${p.title}?`, ['Re-plan can move it again.'], 'Unlock'))) return;
     const r = await post('/api/set-lock', { title: p.title, locked: to });
     if (!r.ok) { $('f_out').innerHTML = `<div class="msg">${esc(r.error)}</div>`; return; }
     BOOT = r.boot; SCHED = r.schedule || SCHED;
@@ -1979,12 +1979,11 @@ function openForm(title) {
 
   if ($('f_done')) $('f_done').addEventListener('click', async () => {
     const to = p.status === 'Complete' ? '' : 'Complete';
-    if (!confirm(to
-      ? `Mark ${p.title} complete?\n\nIt drops out of the list and re-plan leaves it ` +
-        'alone. Its bookings stay on the schedule \u2014 the work happened.'
-      : `Reopen ${p.title}?\n\nIt goes back in the list and re-plan can move it again.`)) return;
+    if (!(to
+      ? await ask(`Mark ${p.title} complete?`, ['It drops out of the list and re-plan leaves it alone.', 'Its bookings stay on the schedule.'], 'Mark complete')
+      : await ask(`Reopen ${p.title}?`, ['It goes back in the list and re-plan can move it again.'], 'Reopen'))) return;
     const r = await post('/api/set-status', { title: p.title, status: to });
-    if (!r.ok) return alert(r.error);
+    if (!r.ok) return oops(r.error);
     absorb(r);
     $('formHost').innerHTML = '';
   });
@@ -2105,7 +2104,8 @@ function placeSchedule() {
   SCROLL.top = wrap.scrollTop; SCROLL.left = wrap.scrollLeft;
 }
 
-function paint() {
+function paint() { draw(); restoreFocus(); }
+function draw() {
   syncTop();
   closeCal();          // its listeners live on document; a repaint must not orphan them
   paintNav();
@@ -2197,11 +2197,11 @@ function wireDrag() {
   wrap.querySelectorAll('.bk[data-hand]').forEach(el => {
     el.addEventListener('click', async ev => {
       ev.stopPropagation();
-      if (!confirm(`Give this week back to the tool?\n\n${el.dataset.p} · ${el.dataset.ph}` +
-                   `\nweek of ${el.dataset.wk}\n\nYour other manual changes stay.`)) return;
+      if (!await ask('Give this week back to the planner?', [`${el.dataset.p} · ${PH_WORD[el.dataset.ph] || el.dataset.ph} · week of ${shortDate(el.dataset.wk)}`,
+        'Your other manual changes stay.'], 'Give it back')) return;
       const r = await post('/api/undo', { project: el.dataset.p, phase: el.dataset.ph,
                                           week_start: el.dataset.wk });
-      if (!r.ok) return alert(r.error || 'Could not undo that.');
+      if (!r.ok) return oops(r.error || 'Could not undo that.');
       absorb(r);
     });
   });
@@ -2234,24 +2234,17 @@ function wireDrag() {
 // eligibility rules in two places and let them drift.
 async function confirmMove(move) {
   const pre = await post('/api/reassign', move);
-  if (!pre.ok) return alert(pre.error || 'Could not move that.');
-  const lines = [`${move.project} · ${PH_WORD[move.phase] || move.phase}`,
-                 `week of ${shortDate(move.week_start)}`,
-                 `${pre.from}  →  ${move.to_engineer}`];
+  if (!pre.ok) return oops(pre.error || 'Could not move that.');
+  const lines = [`${move.project} \u00b7 ${PH_WORD[move.phase] || move.phase} \u00b7 week of ${shortDate(move.week_start)}`];
   // What it costs, measured against the same ranked objective the planner uses. The
   // move is still yours to make — a hand pick beats every rule — but you get to make
   // it knowing rather than guessing.
-  if (pre.effect) {
-    lines.push('', (pre.effect.better ? '✓ ' : '✗ ') +
-      `${pre.effect.label}: ${pre.effect.from} → ${pre.effect.to}`);
-  } else {
-    lines.push('', 'No measurable change to the book.');
-  }
-  if (pre.warnings.length) lines.push('', ...pre.warnings.map(w => '• ' + w.text));
-  lines.push('', 'Weeks never move — only who does them.');
-  if (!confirm(lines.join('\n'))) return;
+  lines.push(pre.effect ? `${pre.effect.better ? '\u2713' : '\u2717'} ${pre.effect.label}: ${pre.effect.from} \u2192 ${pre.effect.to}`
+    : 'No measurable change to the book.');
+  lines.push(...pre.warnings.map(w => w.text));
+  if (!await ask(`Move from ${pre.from} to ${move.to_engineer}?`, lines, 'Move week')) return;
   const done = await post('/api/reassign', { ...move, confirmed: true });
-  if (!done.ok) return alert(done.error || 'Could not move that.');
+  if (!done.ok) return oops(done.error || 'Could not move that.');
   absorb(done);
 }
 

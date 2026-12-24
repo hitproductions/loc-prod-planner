@@ -2635,6 +2635,53 @@ section('Read-only instance: the refusal is on the server, not in the page');
   fx._reset();
 }
 
+// ---------------------------------------------------------------- the audit, 2026-12-24
+{
+  const http = require('http'), zlib = require('zlib'), fs2 = require('fs'), path2 = require('path');
+  const pub = f => path2.join(__dirname, '..', 'webapp', 'public', f), text = f => fs2.readFileSync(pub(f), 'utf8');
+  const { server: srv } = require('../webapp/server.js');
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const get = (p, headers) => new Promise((done, bad) => http.get({ host: '127.0.0.1', port: srv.address().port, path: p, headers }, r => {
+    const b = []; r.on('data', x => b.push(x)); r.on('end', () => done({ status: r.statusCode, h: r.headers, body: Buffer.concat(b) }));
+  }).on('error', bad));
+
+  const js = await get('/app.js', { 'accept-encoding': 'gzip' });
+  ok('a script goes out compressed, and unpacks to the file itself', js.h['content-encoding'] === 'gzip' &&
+     js.body.length < fs2.statSync(pub('app.js')).size / 2 && zlib.gunzipSync(js.body).equals(fs2.readFileSync(pub('app.js'))));
+  const plain = await get('/app.js');
+  ok('a browser that cannot unpack gets it plain', !plain.h['content-encoding'] && plain.body.equals(fs2.readFileSync(pub('app.js'))));
+  ok('a script is always checked for a newer one', js.h['cache-control'] === 'private, no-cache');
+  const again = await get('/app.js', { 'accept-encoding': 'gzip', 'if-none-match': js.h.etag });
+  ok('an unchanged one is not sent twice', again.status === 304 && again.body.length === 0);
+  const old = await get('/app.js', { 'if-none-match': '"an-older-one"' });
+  ok('a changed one is sent', old.status === 200 && old.body.length > 1000);
+  const font = await get('/fonts/Inter-Regular.woff2');
+  ok('a font is kept for 30 days', /max-age=2592000/.test(font.h['cache-control']) && font.body.equals(fs2.readFileSync(pub('fonts/Inter-Regular.woff2'))));
+  ok('a page is never kept: who is signed in decides which one it is', (await get('/')).h['cache-control'] === 'no-store');
+  ok('neither is what the planner holds', /no-store/.test((await get('/api/bootstrap')).h['cache-control']));
+  await new Promise(r => srv.close(r));
+
+  for (const f of ['index.html', 'view.html']) {
+    const h = text(f);
+    ok(`${f} says its language, its menu and its name`, /<html lang="en">/.test(h) && /<nav class="nav" aria-label=/.test(h) && /<h1 class="page-name" id="pageName" tabindex="-1">/.test(h));
+    ok(`${f} closes what it opens`, ['nav', 'header', 'main', 'div'].every(t => (h.match(new RegExp('<' + t + '[ >]', 'g')) || []).length === (h.match(new RegExp('</' + t + '>', 'g')) || []).length));
+  }
+  const code = (text('app.js') + text('pages.js')).replace(/\/\/.*$/gm, '');
+  // It once shared its class with the submission rows, which hid them (2026-12-24).
+  ok('hiding the page name hides nothing else', /\.page-name\{position:absolute/.test(text('app.css')) &&
+     !/page-name/.test(text('app.js') + text('pages.js')) && !/(^|\})\.sr\{/m.test(text('app.css')));
+  ok('no plain browser pop-ups are left', !/\b(alert|confirm)\(/.test(code));
+  ok('a project and a history entry open from a real button', (code.match(/class="rowopen"/g) || []).length === 2);
+
+  const css = text('app.css'), token = n => css.match(new RegExp('--' + n + ':(#[0-9A-Fa-f]{6})'))[1];
+  const lum = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  ok('the lightest gray words are readable on white', ratio(token('fg3'), '#FFFFFF') >= 4.5, ratio(token('fg3'), '#FFFFFF').toFixed(2));
+  ok('so are red words, and white words on red', ratio(token('red-t'), '#FFFFFF') >= 4.5);
+  ok('and nothing sets words in the brighter red', !/(^|[;{ ])color:var\(--red\)/m.test(css) && !/(color:|fill=")var\(--red\)[^>]*>(\$|nobody)/.test(code));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (require.main === module) process.exit(fail ? 1 : 0);
 })();

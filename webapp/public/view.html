@@ -1,4 +1,5 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <title>Schedule — Loc Prod Planner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,17 +8,18 @@
      cannot drift from the real thing the way a second hand-written page would. Of
      Technical Team only the Schedule is offered. -->
 <script>window.READONLY = true;</script>
-<div class="top">
+<header class="top">
   <div class="brand">Loc Prod Planner</div>
-  <div class="nav">
+  <nav class="nav" aria-label="Pages">
     <button data-page="calendar" data-label="Overview Calendar">Overview Calendar</button>
     <button class="on" data-page="team" data-view="schedule" data-label="Technical Team">Technical Team</button>
     <button data-page="creative" data-label="Creative Leads">Creative Leads</button>
     <button data-page="weekly" data-label="Weekly Due Dates">Weekly Due Dates</button>
-  </div>
+  </nav>
   <div class="right" id="topright"></div>
-</div>
+</header>
 <main>
+  <h1 class="page-name" id="pageName" tabindex="-1">Loc Prod Planner</h1>
   <div id="view"><div class="loading">Reading the book…</div></div>
 </main>
 <script src="./dates.js"></script>

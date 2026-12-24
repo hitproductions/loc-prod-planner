@@ -6,6 +6,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
 const { register, createStore } = require('./store.js');
 const api = require('./api.js');
 const actions = require('./actions.js');
@@ -114,6 +116,33 @@ function send(res, code, body, type) {
   res.writeHead(code, { 'content-type': type || 'application/json; charset=utf-8',
                         'cache-control': 'no-store' });
   res.end(body);
+}
+
+// The client's own files. Text goes out compressed, and the browser may keep a copy but must ask
+// whether it is still current, so a deploy shows on the next load. Fonts and pictures never
+// change under the same name, so those are not asked about for 30 days. Pages stay uncached:
+// who is signed in decides which one '/' is.
+const FILES = new Map();
+function sendFile(req, res, file) {
+  const ext = path.extname(file), at = fs.statSync(file).mtimeMs, type = TYPES[ext] || 'application/octet-stream';
+  if (ext === '.html') return send(res, 200, fs.readFileSync(file), type);
+  let f = FILES.get(file);
+  if (!f || f.at !== at) {
+    const body = fs.readFileSync(file);
+    f = { at, body, tag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20) + '"',
+          gz: /^\.(js|css|json|svg|txt)$/.test(ext) ? zlib.gzipSync(body, { level: 9 }) : null };
+    FILES.set(file, f);
+  }
+  const zip = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const head = { 'cache-control': /^\.(woff2|webp|svg)$/.test(ext) ? 'private, max-age=2592000' : 'private, no-cache',
+                 etag: f.tag, vary: 'accept-encoding' };
+  if (String(req.headers['if-none-match'] || '').replace(/W\//g, '').split(/,\s*/).includes(f.tag)) {
+    res.writeHead(304, head);
+    return res.end();
+  }
+  if (zip) head['content-encoding'] = 'gzip';
+  res.writeHead(200, { ...head, 'content-type': type });
+  res.end(zip ? f.gz : f.body);
 }
 
 // Read models are pure functions of the book, so a route is: get the book, call one.
@@ -460,7 +489,7 @@ result.schedule = api.schedule(
     if (p.includes('..')) return send(res, 400, '{"error":"bad path"}');
     const file = path.join(__dirname, 'public', p);
     if (!fs.existsSync(file)) return send(res, 404, '{"error":"not found"}');
-    send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || 'application/octet-stream');
+    sendFile(req, res, file);
   } catch (e) {
     send(res, 500, JSON.stringify({ error: String((e && e.message) || e) }));
   }
