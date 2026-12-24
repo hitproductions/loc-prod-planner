@@ -1310,3 +1310,90 @@ table.projects td.subs small{font-size:12.5px; color:var(--fg2)}
 table.projects tr.locked > td:first-child{padding-left:10px}
 /* a tablet held upright: the submission's name goes under its date, so the list fits */
 @media (max-width:1000px){table.projects td.subs div{grid-template-columns:1fr; gap:0}}
+
+/* Moving a week by click, tap or keyboard (2026-12-24) */
+.bk[role=button]{cursor:pointer}
+table.sched .bk[role=button]:focus-visible{outline:3px solid var(--ink2); outline-offset:-3px}
+.mv-what b{display:block; font-size:16px; overflow-wrap:anywhere}.mv-what span{color:var(--fg2); font-size:13.5px}
+.mv{border:1px solid var(--line)}
+.mv > *{display:grid; grid-template-columns:16px 1fr auto; align-items:center; gap:10px; min-height:44px; padding:0 12px; margin:0;
+  font-size:14px; font-weight:400; color:#000; letter-spacing:0; text-transform:none}
+.mv > * + *{border-top:1px solid var(--soft)}
+.mv label{cursor:pointer}.mv label:hover{background:var(--bg2)}.mv label:has(:checked){background:#000; color:#fff}
+.mv label:has(:focus-visible){outline:3px solid var(--ink2); outline-offset:-3px}.mv input:focus-visible{outline:none}
+.mv small{font-size:12.5px; color:var(--fg2)}.mv label:has(:checked) small{color:#fff}.mv .now{color:var(--fg2)}
+.mv input{width:16px; height:16px; margin:0; accent-color:#fff}
+.mv-out{min-height:42px; font-size:13.5px}.mv-out div + div{margin-top:4px}.mv-out .bad{font-weight:700; color:var(--red-t)}
+
+/* Planners on a phone (2026-12-24). The Schedule's own phone views (.pw) keep their layout. */
+.bp-q.qfold{margin:0; border-bottom:1px solid #000}
+.bp-q.qfold summary{display:flex; align-items:center; gap:8px; min-height:48px; padding:0 16px; cursor:pointer; list-style:none}
+.bp-q.qfold summary::-webkit-details-marker{display:none}
+.bp-q.qfold summary h2{margin:0}.bp-q.qfold .n{background:var(--red-t); color:#fff; font-size:12px; padding:0 6px; min-width:20px; text-align:center}
+.bp-q.qfold summary::after{content:""; width:8px; height:8px; margin-left:auto; border:solid #000; border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg)}
+.bp-q.qfold[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.bp-q.qfold .qr{border-width:1px 0 0; padding:14px 16px 18px; scroll-margin-top:160px}.bp-q.qfold .mo{padding:0 16px}
+@media (max-width:700px){
+  main{padding:14px 14px 48px}
+  .subnav{padding:4px 14px 0; margin-bottom:0; gap:16px; scrollbar-width:none}.subnav::-webkit-scrollbar{display:none}
+  /* toolbars: what is shown and the way to add, then the way to move about, then the key */
+  .bp-bar{gap:8px}.bar-row .spacer{display:none}
+  .bp-bar .spacer{order:2; flex:0 0 100%; height:0; margin-top:-8px}
+  .bp-bar .btn,.bar-row .btn{white-space:nowrap; padding:5px 8px}
+  .bp-bar .bp-seg{order:1; flex:1 1 auto}.bp-bar .bp-seg .btn{flex:1 0 auto; padding:5px 7px; letter-spacing:.04em}
+  .bp-bar > .primary{order:1; flex:1 1 140px}
+  .bp-bar > .btn:not(.primary){order:3}.bp-bar > .bp-when{order:3; flex:1; min-width:0; white-space:nowrap}
+  .bp-bar > [data-shift="0"],.bp-bar > [data-fit]{flex:1}
+  .bp-bar > .bp-key{order:4; flex-basis:100%; gap:4px 12px}.bp-bar > #calOff{order:5; flex:1}
+  .bar-row{flex-wrap:wrap}.bar-row .btn{flex:1}
+  .bar-row .search{order:5; flex-basis:100%; width:100%}
+  /* boxes a thumb can hit, in text big enough that the phone does not zoom in on them */
+  :is(.bp-dr,.bp-q,.bp-ced,.form,.bar-row,.jrow,.dlrow) :is(input[type=text],input[type=search],select),.dbox input[type=text]{height:auto; min-height:44px; font-size:16px}
+  .dbox input[type=text]{padding-left:8px; padding-right:28px}.dbox .cal{width:32px}
+  .bp-dr .bp-x,.bp-ced .bp-x{height:44px; width:44px}
+  .bp-dr footer .btn{white-space:nowrap; padding:5px 10px}
+  .bp-dr header{padding:12px 16px}.bp-dr .bd{padding:16px 16px 40px}.bp-dr footer{padding:12px 16px}
+  .bp-ph{grid-template-columns:1fr 1fr; gap:4px 8px}.bp-ph > :first-child,.bp-ph > .hd{display:none}
+  .bp-ph > :not(.dbox,.hd,.bp-fe){grid-column:1/-1}.bp-ph > .dbox + span{margin-top:8px}.bp-ph .bp-fe{margin:0}
+  .bp-sub .h{grid-template-columns:1fr}.bp-sub .h span + span{display:none}
+  .bp-sub .sr{grid-template-columns:1fr 44px; gap:6px; margin-bottom:14px}
+  .bp-sub .sr .dbox{grid-column:1; grid-row:2}.bp-sub .sr .bp-x{grid-column:2; grid-row:1}
+  .bp-to{grid-template-columns:1fr 1fr 44px}
+  .bp-ced .e1{grid-template-columns:1fr 140px}.bp-ced .er{grid-template-columns:52px 14px 52px 1fr 44px}
+  .top5,.fields,.seriesrow{grid-template-columns:1fr}.f.span2{grid-column:auto}
+  .form .formactions .btn{flex:1 1 40%}
+  .ph{grid-template-columns:1fr 14px 1fr}.ph .name,.ph .snap,.ph .err{grid-column:1/-1}.ph .snap{margin-bottom:6px}
+  /* Projects: one card each */
+  table.plist,table.plist tbody{display:block}table.plist thead{display:none}
+  table.plist tr[data-title]:not([hidden]){display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:12px 0; border-bottom:1px solid var(--line)}
+  table.plist tr[data-title] > td{border:0; padding:0; grid-column:1/-1; font-size:13.5px}
+  table.plist tr[data-title] > td:nth-child(2){order:1; grid-column:1; font-size:15.5px}
+  table.plist tr[data-title] > td.lockcell{order:2; grid-column:2; grid-row:1/span 2}
+  table.plist tr[data-title] > td:nth-child(3){order:3; grid-column:1; color:var(--fg2)}
+  table.plist tr[data-title] > td.subs{order:4; margin-top:8px}table.plist td.subs div{grid-template-columns:96px 1fr; gap:6px}
+  table.plist tr[data-title] > td:nth-child(4){order:5; margin-top:6px}
+  table.plist tr[data-title] > td:nth-child(5){order:6}table.plist tr[data-title] > td:nth-child(6){order:7}
+  table.plist tr[data-title] > td:nth-child(5)::before{content:"Recording "; color:var(--fg2)}
+  table.plist tr[data-title] > td:nth-child(6)::before{content:"Mixing "; color:var(--fg2)}
+  table.plist tr[data-title] > td:nth-child(7){order:8}table.plist tr[data-title] > td.go{display:none}
+  table.plist tr.locked:not([hidden]){padding-left:10px}
+  table.plist tr.grp:not([hidden]),table.plist tr.grp td{display:block}
+  /* Creative Leads: one card each */
+  .bp-tw:has(.bp-t.cl){border:0; overflow:visible}
+  .bp-t.cl,.bp-t.cl tbody,.bp-t.cl tr.ed,.bp-t.cl tr.ed > td{display:block}.bp-t.cl thead{display:none}
+  .bp-t.cl tr[data-row]{display:grid; grid-template-columns:1fr auto; gap:4px 12px; padding:12px 0; border-bottom:1px solid var(--line)}
+  .bp-t.cl tr[data-row] > td{border:0; padding:0; grid-column:1/-1; font-size:13.5px; background:none; display:grid; grid-template-columns:112px 1fr}
+  .bp-t.cl tr[data-row] > td::before{color:var(--fg2); grid-row:1/span 9}.bp-t.cl tr[data-row] > td > *{grid-column:2; justify-self:start}
+  .bp-t.cl tr[data-row] > td:first-child{grid-column:1; display:block; font-size:15.5px; margin-bottom:4px}
+  .bp-t.cl tr[data-row] > td.r{grid-column:2; grid-row:1; display:block}
+  .bp-t.cl td:nth-child(2)::before{content:"Episodes"}.bp-t.cl td:nth-child(3)::before{content:"Director / Lead"}.bp-t.cl td:nth-child(4)::before{content:"Dub Linguist"}
+  .bp-t.cl td:nth-child(5)::before{content:"Sub Linguist"}.bp-t.cl td:nth-child(6)::before{content:"Vocal Director"}.bp-t.cl td:nth-child(7)::before{content:"Lyricist"}
+  .bp-q.qfold .fl{display:flex; gap:4px 20px; flex-wrap:wrap}
+  /* Analysis */
+  .jrow{grid-template-columns:1fr 14px 1fr; margin-bottom:14px}.jrow .nm,.jrow .res{grid-column:1/-1; padding-left:0}
+  .dlrow{grid-template-columns:1fr}.dlrow .all{padding-left:0}
+  .bp-t.cl tr.bp-flash > td,table.plist tr.bp-flash > td{animation:none}
+  .hmwrap,.hmscroll{overflow-x:auto}.hmwrap table.hm2{width:640px}table.hm2 col.l{width:128px}
+  .hmwrap th:first-child{position:sticky; left:0; z-index:1; background:#fff}table.hm2 th.who em{display:block; margin:0}
+  .carry{grid-template-columns:1fr auto; gap:3px 12px; margin-bottom:12px}.carry .track{grid-column:1/-1; grid-row:2}
+}

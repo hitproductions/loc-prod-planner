@@ -335,7 +335,7 @@ function wireCalendar() {
   });
   on('[data-month]', b => { const [y, m] = bpMonth(), d = new Date(Date.UTC(y, m + +b.dataset.month, 1)); BP.month = [d.getUTCFullYear(), d.getUTCMonth()]; paint(); });
   on('[data-edit]', b => projectForm(b.dataset.edit));
-  on('[data-assign]', b => { BP.hot = b.dataset.assign; BP.allQueue = true; goTo('schedule'); });
+  on('[data-assign]', b => { BP.hot = b.dataset.assign; BP.allQueue = true; PV = 'week'; goTo('schedule'); });
   if ($('calAdd')) $('calAdd').addEventListener('click', () => projectForm(null));
   if ($('calOff')) $('calOff').addEventListener('click', timeOffForm);
   const y = document.querySelector('.bp-yr');
@@ -516,7 +516,11 @@ function teamQueue() {
   if (!all.length) return '';
   const list = BP.allQueue ? all : all.slice(0, 5);
   const picks = [['Dub', 'dub', 'Recordist'], ['Edit', 'edit', 'Editor'], ['Mix', 'mix', 'Mixer']];
-  return '<div class="bp-q"><h2>Needs engineers</h2>' + list.map((p, i) => `<form class="qr" data-row="${esc(p.title)}">` +
+  // On a phone it folds to one line, so the week underneath is still the first thing seen. Coming
+  // from a project's Assign, it is open.
+  const fold = isPhone(), open = BP.queueOpen || BP.hot;
+  return (fold ? `<details class="bp-q qfold" id="qFold"${open ? ' open' : ''}><summary><h2>Needs engineers</h2><b class="n">${all.length}</b></summary>`
+    : '<div class="bp-q"><h2>Needs engineers</h2>') + list.map((p, i) => `<form class="qr" data-row="${esc(p.title)}">` +
     `<div class="t"><b>${esc(p.title)}</b><small>${esc(p.client)} \u00b7 due ${bpDm(p.deadline)}</small></div>` +
     picks.map(([ph, k, label]) => {
       const d = bpDates(p, k), when = d.from ? bpRange(d.from, d.to) : '';
@@ -525,9 +529,10 @@ function teamQueue() {
     }).join('') +
     `<div class="fl"><label><input type="checkbox" data-f="music"${p.music ? ' checked' : ''}> Music</label><label><input type="checkbox" data-f="special"${p.special ? ' checked' : ''}> Special</label><label><input type="checkbox" data-f="atmos"${p.atmos ? ' checked' : ''}> Atmos</label></div>` +
     `<div class="ac"><button class="btn small primary">Assign</button><button type="button" class="bp-add" data-more="${esc(p.title)}">More options</button></div><div class="bp-errs" role="alert"></div></form>`).join('') +
-    (all.length > list.length ? `<div class="mo"><button type="button" class="bp-add" id="qAll">Show all ${all.length}</button></div>` : '') + '</div>';
+    (all.length > list.length ? `<div class="mo"><button type="button" class="bp-add" id="qAll">Show all ${all.length}</button></div>` : '') + (fold ? '</details>' : '</div>');
 }
 function wireTeamQueue() {
+  if ($('qFold')) $('qFold').addEventListener('toggle', e => { BP.queueOpen = e.target.open; });
   document.querySelectorAll('.bp-q .qr').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
     const b = f.querySelector('.btn'), v = k => { const s = f.querySelector(`[data-k="${k}"]`); return s ? s.value : 'Auto'; };

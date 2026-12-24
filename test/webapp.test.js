@@ -2670,6 +2670,17 @@ section('Read-only instance: the refusal is on the server, not in the page');
   // It once shared its class with the submission rows, which hid them (2026-12-24).
   ok('hiding the page name hides nothing else', /\.page-name\{position:absolute/.test(text('app.css')) &&
      !/page-name/.test(text('app.js') + text('pages.js')) && !/(^|\})\.sr\{/m.test(text('app.css')));
+  // Planners on a phone, and moving a week without dragging (2026-12-24).
+  ok('the planners\' page asks a phone for its real width', /<meta name="viewport" content="width=device-width, initial-scale=1">/.test(text('index.html')));
+  const book = text('app.js');
+  ok('a booking can be reached and pressed without a mouse', /role="button" tabindex="0" aria-label=/.test(book) && /e\.key === 'Enter' \|\| e\.key === ' '\) \{ e\.preventDefault\(\); moveForm\(el\)/.test(book));
+  ok('only a planner gets that: the engineers\' view wires no moves', /if \(!READONLY\) wireBookings\(\)/.test(book) && /!READONLY\) \{ wireDrag\(\); wireBookings\(\); \}/.test(book) &&
+     (book.match(/[^n] wireBookings\(\)/g) || []).length === 2);
+  const form = book.slice(book.indexOf('function moveForm'), book.indexOf('// Two calls on purpose'));
+  ok('picking a name only asks: the move is confirmed by Move week alone', (form.match(/confirmed: true/g) || []).length === 1 && form.indexOf('confirmed: true') < form.indexOf("addEventListener('change'"));
+  ok('a phone grid is scrolled, never dragged', /isPhone\(\) \? '' : ' draggable="true"'/.test(book));
+  const phoneCss = text('app.css').slice(text('app.css').indexOf('/* Planners on a phone (2026-12-24)'));
+  ok('the planners\' phone styles leave the engineers\' phone views alone', phoneCss.length > 1000 && !/\.(pw|pm|pg)[-. ,{]/.test(phoneCss.replace(/\/\*[^]*?\*\//g, '')));
   ok('no plain browser pop-ups are left', !/\b(alert|confirm)\(/.test(code));
   ok('a project and a history entry open from a real button', (code.match(/class="rowopen"/g) || []).length === 2);
 
