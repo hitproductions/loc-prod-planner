@@ -2663,10 +2663,13 @@ section('Read-only instance: the refusal is on the server, not in the page');
 
   for (const f of ['index.html', 'view.html']) {
     const h = text(f);
-    ok(`${f} says its language, its menu and its name`, /<html lang="en">/.test(h) && /<nav class="nav" aria-label=/.test(h) && /<h1 class="sr" id="pageName" tabindex="-1">/.test(h));
+    ok(`${f} says its language, its menu and its name`, /<html lang="en">/.test(h) && /<nav class="nav" aria-label=/.test(h) && /<h1 class="page-name" id="pageName" tabindex="-1">/.test(h));
     ok(`${f} closes what it opens`, ['nav', 'header', 'main', 'div'].every(t => (h.match(new RegExp('<' + t + '[ >]', 'g')) || []).length === (h.match(new RegExp('</' + t + '>', 'g')) || []).length));
   }
   const code = (text('app.js') + text('pages.js')).replace(/\/\/.*$/gm, '');
+  // It once shared its class with the submission rows, which hid them (2026-12-24).
+  ok('hiding the page name hides nothing else', /\.page-name\{position:absolute/.test(text('app.css')) &&
+     !/page-name/.test(text('app.js') + text('pages.js')) && !/(^|\})\.sr\{/m.test(text('app.css')));
   ok('no plain browser pop-ups are left', !/\b(alert|confirm)\(/.test(code));
   ok('a project and a history entry open from a real button', (code.match(/class="rowopen"/g) || []).length === 2);
 
