@@ -1,27 +1,29 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <title>Loc Prod Planner</title>
 <link rel="stylesheet" href="./app.css">
-<div class="top">
+<header class="top">
   <div class="brand">Loc Prod Planner</div>
-  <div class="nav">
+  <nav class="nav" aria-label="Pages">
     <button class="on" data-page="calendar" data-label="Overview Calendar">Overview Calendar</button>
     <button data-page="team" data-label="Technical Team">Technical Team</button>
     <button data-page="creative" data-label="Creative Leads">Creative Leads</button>
     <button data-page="weekly" data-label="Weekly Due Dates">Weekly Due Dates</button>
-  </div>
+  </nav>
   <div class="right" id="topright"></div>
-</div>
+</header>
 <!-- Technical Team is the planner as it was, with its own pages under it. -->
-<div class="subnav" id="subnav" hidden>
+<nav class="subnav" id="subnav" aria-label="Technical Team" hidden>
   <button data-view="schedule">Schedule</button>
   <button data-view="projects">Projects</button>
   <button data-view="analysis">Analysis</button>
   <button data-view="replan">Re-plan</button>
   <button data-view="report">Report</button>
   <button data-view="history">History</button>
-</div>
+</nav>
 <main>
+  <h1 class="sr" id="pageName" tabindex="-1">Loc Prod Planner</h1>
   <div id="view"><div class="loading">Reading the book…</div></div>
 </main>
 <script src="./dates.js"></script>

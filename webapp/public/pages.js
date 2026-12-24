@@ -55,6 +55,7 @@ function paintNav() {
   const counts = READONLY ? {} : { team: bpWaiting().length, creative: BOOT.projects.filter(p => bpCurrent(p) && !p.director).length };
   document.querySelectorAll('.nav button').forEach(b => {
     b.classList.toggle('on', b.dataset.page === page);
+    if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     const n = counts[b.dataset.page] || 0;
     b.innerHTML = esc(b.dataset.label) + (n ? `<span class="n" title="${b.dataset.page === 'team' ? 'Waiting for engineers' : 'Waiting for a director'}">${n}</span>` : '');
   });
@@ -63,8 +64,43 @@ function paintNav() {
   const sub = $('subnav');
   if (sub) {
     sub.hidden = page !== 'team';
-    sub.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
+    sub.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('on', b.dataset.view === VIEW);
+      if (b.dataset.view === VIEW) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
   }
+  // The page's name, for a screen reader and the browser tab.
+  const on = document.querySelector('.nav [aria-current]'), at = sub && sub.querySelector('[aria-current]');
+  const name = [on && on.dataset.label, page === 'team' && at && at.textContent].filter(Boolean).join(': ');
+  $('pageName').textContent = name;
+  document.title = name + ' \u2014 Loc Prod Planner';
+}
+
+// ---- where the keyboard was
+// Every change redraws the page, which throws away the button that was just pressed. Someone using
+// the keyboard is put back on the same button in the new page; a mouse needs none of this.
+let KEYED = false, FOCUS = null;
+const focusSig = el => {
+  const data = [...el.attributes].filter(a => a.name.startsWith('data-') && a.name !== 'data-now').map(a => a.name + '=' + a.value).sort().join('&');
+  return el.tagName + '|' + (el.id || data || el.textContent.trim());      // the words can change with the press, so they come last
+};
+const focusHome = el => ['view', 'topright'].find(id => $(id) && $(id).contains(el));
+const focusPeers = (home, sig) => [...$(home).querySelectorAll('button,a[href],input,select,[tabindex]')].filter(x => focusSig(x) === sig);
+document.addEventListener('keydown', () => { KEYED = true; }, true);
+document.addEventListener('pointerdown', () => { KEYED = false; }, true);
+document.addEventListener('focusin', e => {
+  if (e.target.closest('dialog, #formHost, #toast')) return;      // where it came from is still the place to go back to
+  const home = focusHome(e.target);
+  if (!home) { FOCUS = null; return; }
+  const sig = focusSig(e.target);
+  FOCUS = { home, sig, n: focusPeers(home, sig).indexOf(e.target), view: VIEW };
+});
+function restoreFocus() {
+  if (!KEYED || !FOCUS || (document.activeElement && document.activeElement !== document.body)) return;
+  const peers = focusPeers(FOCUS.home, FOCUS.sig), el = peers[FOCUS.n] || peers[0];
+  if (el && !el.disabled) el.focus({ preventScroll: true });
+  // The button is gone, or this is another page: start from the top of this one.
+  else if (FOCUS.view !== VIEW || !el) $('pageName').focus({ preventScroll: true });
 }
 function wireNav() {
   document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => leaveForm(() => goTo(b.dataset.page === 'team' ? 'schedule' : b.dataset.page))));
@@ -74,14 +110,33 @@ function wireNav() {
 // ---- a short message with somewhere to go next
 let BP_TOAST = null;
 // `notes` are clashes the planner saved anyway: they stay up until someone closes them.
-function toast(text, links, notes) {
+function toast(text, links, notes, bad) {
   let el = $('toast');
-  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
   clearTimeout(BP_TOAST);
-  const warn = (notes || []).length;
+  el.setAttribute('role', bad ? 'alert' : 'status');
+  const warn = bad || (notes || []).length;
   el.innerHTML = `<div class="bp-toast${warn ? ' warn' : ''}"><span>${esc(text)}${(notes || []).map(n => `<b>${esc(n)}</b>`).join('')}</span>${(links || []).map((l, i) => `<button type="button" data-i="${i}">${esc(l[0])}</button>`).join('')}${warn ? `<button type="button" class="tx" aria-label="Close">${BP_X}</button>` : ''}</div>`;
   el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { el.innerHTML = ''; if (b.dataset.i) links[+b.dataset.i][1](); }));
   if (!warn) BP_TOAST = setTimeout(() => { el.innerHTML = ''; }, 9000);
+}
+// Something did not save: it stays up until it is closed.
+function oops(text) { toast(text || 'That did not save. Try again.', null, null, true); }
+// A yes-or-no question. The first line is the question, the rest say what follows from it.
+// `careful` puts the keyboard on the answer that changes nothing.
+function ask(question, lines, yes, no, careful) {
+  return new Promise(done => {
+    const d = document.createElement('dialog');
+    d.className = 'bp-sure';
+    d.setAttribute('aria-labelledby', 'sureQ');
+    d.innerHTML = `<form method="dialog"><h2 id="sureQ">${esc(question)}</h2>${lines.map(x => `<p>${esc(x)}</p>`).join('')}` +
+      `<footer><button class="btn primary" value="yes">${esc(yes)}</button><button class="btn" value="no">${esc(no || 'Cancel')}</button></footer></form>`;
+    document.body.appendChild(d);
+    d.addEventListener('close', () => { d.remove(); done(d.returnValue === 'yes'); });
+    d.returnValue = 'no';
+    d.showModal();
+    d.querySelector(careful ? '[value=no]' : '[value=yes]').focus();
+  });
 }
 function took(r) {
   if (r.boot) BOOT = r.boot;
@@ -324,7 +379,7 @@ function panel(title, body, foot, onSubmit, find) {
   d.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); leave(); } });
   d.addEventListener('cancel', e => { e.preventDefault(); if (CAL) closeCal(); });
   d.addEventListener('mousedown', e => { if (e.target === d && state() === was) d.close(); });
-  d.addEventListener('close', () => { if (CAL) closeCal(); d.remove(); });
+  d.addEventListener('close', () => { if (CAL) closeCal(); d.remove(); restoreFocus(); });
   d.querySelector('form').addEventListener('submit', async e => {
     e.preventDefault();
     const btn = d.querySelector('footer .primary'), was = btn.textContent;
