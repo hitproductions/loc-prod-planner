@@ -156,7 +156,7 @@ function cellBands(c, label, dragAttrs, rich, deep) {
       : `background:${PHASE_BG[it.ph] || 'transparent'}`;
     return `<span class="bk${rich ? ' rich ' + String(it.ph || '').toLowerCase() : ''}${sameJob ? ' samejob' : ''}" style="${paint}"` +
       (dragAttrs ? dragAttrs(it) : '') +
-      (it.hand ? ' data-hand="1" title="Moved by hand — click to give it back"'
+      (it.hand ? ' data-hand="1" title="Moved by hand"'
         : (rich ? ` title="${esc(metaFull ? text + ' \u00b7 ' + metaFull : text)}"` : '')) +
       `>${body}</span>`;
   }).join('') + '</div>';
@@ -186,8 +186,7 @@ function scheduleKey() {
     sw('background:var(--dub)', 'Recording') + sw('background:var(--edit);border-color:var(--edit-edge)', 'Editing') +
     sw('background:var(--mix)', 'Mixing') +
 
-    sw('border:2px dotted var(--fg1);background:transparent', 'By hand',
-       READONLY ? 'Moved by hand' : 'Moved by hand \u2014 click the cell to give it back') +
+    sw('border:2px dotted var(--fg1);background:transparent', 'By hand', 'Moved by hand') +
     (MODE === 'project' ? '<span class="k"><span class="duemark">Due</span> Submission week</span>' : '') + '</div>';
 }
 
@@ -242,7 +241,8 @@ function renderEngineerGrid(meFirst) {
         if (deep > 1) cls.push(deep > 2 ? 'over3' : 'over2');
         if (c.items.some(i => i.hand)) cls.push('pinned');
         body = cellBands(c, it => it.p, it =>
-          (READONLY ? '' : ' draggable="true"') +
+          // A finger scrolls the phone grid, so there a booking is tapped, never dragged.
+          (READONLY ? '' : `${isPhone() ? '' : ' draggable="true"'} role="button" tabindex="0" aria-label="${esc(`${it.p}, ${PH_WORD[it.ph] || it.ph}, week of ${shortDate(w.start)}, ${n}`)}"`) +
           ` data-p="${esc(it.p)}" data-ph="${esc(it.ph)}"` +
           ` data-from="${esc(n)}" data-wk="${w.start}"`, true, deep);
       }
@@ -341,7 +341,7 @@ function renderSchedule() {
   const d = SCHED;
   if (d.empty) return teamQueue() + '<div class="loading">No bookings yet.</div>';
   if (isPhone() && d.mode === 'engineer')
-    return PV === 'grid' ? renderPhoneGrid() : PV === 'mine' && BOOT.me ? renderPhoneMine() : renderPhoneWeek();
+    return PV === 'grid' ? renderPhoneGrid() : PV === 'mine' && BOOT.me ? renderPhoneMine() : teamQueue() + renderPhoneWeek();
   if (d.clipped) return teamQueue() + scheduleBar() +
     '<div class="loading">No weeks in that range. Widen it or press All.</div>';
   let h = teamQueue() + scheduleBar();
@@ -353,8 +353,8 @@ function renderSchedule() {
 // Engineers read the schedule on their phones (Tara, 2026-12-14). Nine 150px columns cannot
 // fit one, so below 700px the Schedule is a single week: every engineer down the page with
 // that week's projects beside them, a strip of weeks to jump with, and a swipe to step. The
-// desktop grid is untouched. Only view.html (the engineer view) asks a phone for its real
-// width, so the planners' page looks as it always has on a phone.
+// desktop grid is untouched. Planners get the same three views on a phone (2026-12-24), with
+// the projects that need engineers folded above Week, and bookings they can tap in Grid.
 const PHONE_Q = matchMedia('(max-width: 700px)');
 const isPhone = () => PHONE_Q.matches;
 let PW = null;                         // the week shown: an index into SCHED.weeks
@@ -681,7 +681,7 @@ function renderProjects() {
     `<button class="btn small${SORT === 'title' ? ' primary' : ''}" data-sort="title">A\u2013Z</button>` +
     '</div><div id="formHost"></div>';
 
-  h += '<table class="projects"><thead><tr><th>Submissions</th><th>Project</th><th>Client</th>' +
+  h += '<table class="projects plist"><thead><tr><th>Submissions</th><th>Project</th><th>Client</th>' +
     '<th>Dates</th><th>Recordist</th><th>Mixer</th><th>Flags</th><th></th><th></th></tr></thead><tbody>';
   let divided = false;
   ps.forEach(p => {
@@ -1202,7 +1202,7 @@ function anHeat(m) {
   let h = '<div class="hmkey"><span><i class="c0"></i>free</span>' +
     Array.from({ length: lim }, (_, i) => `<span class="k"><i class="p${Math.min(3, i + 1)}"></i>${i + 1} project${i ? 's' : ''}</span>`).join('') +
     `<span class="k"><i class="pover"></i>over ${lim}</span><span class="k"><i class="nowkey"></i>this week</span></div>`;
-  h += `<table class="hm2"><colgroup><col class="l"></colgroup><thead><tr><th></th>${months}</tr><tr><th></th>` +
+  h += `<div class="hmwrap" tabindex="0" role="region" aria-label="Who is free, week by week"><table class="hm2"><colgroup><col class="l"></colgroup><thead><tr><th></th>${months}</tr><tr><th></th>` +
     g.weeks.map((w, k) => `<th class="${k === 0 ? 'now' : ''}">${dt(k).getUTCDate()}</th>`).join('') + '</tr></thead><tbody>';
   g.engineers.forEach(e => {
     const tags = [e.recedit ? 'Rec/Edit' : '', e.adv_mix ? 'Mix' : '', e.reserve ? 'Reserve' : ''].filter(Boolean).join(' · ');
@@ -1215,7 +1215,7 @@ function anHeat(m) {
       g.weeks.map((w, kk) => { const c = m.freeCount(k, kk), st = m.stOf(c);
         return `<td class="f-${st}${kk === 0 ? ' nowc' : ''}" title="Room for ${c} more in the week of ${esc(shortDate(w))}: ${AN_STATUS[st]}">${c}</td>`; }).join('') + '</tr>';
   });
-  return h + '</tbody></table>';
+  return h + '</tbody></table></div>';
 }
 
 function anCarry(m) {
@@ -1407,7 +1407,7 @@ function heatmapCard(a) {
   return '<div class="card"><div class="t">Weeks booked per engineer, per quarter</div>' +
     `<div class="s">Darker = busier \u00b7 spread ${a.score.regular_spread}, ` +
     `peak ${a.score.regular_peak}</div>` +
-    '<table class="hm"><thead><tr><th></th>' +
+    '<div class="hmscroll" tabindex="0" role="region" aria-label="Weeks booked per engineer, per quarter"><table class="hm"><thead><tr><th></th>' +
     qs.map(q => `<th>${esc(q.replace('20', "'"))}</th>`).join('') +
     '<th class="n">Total</th></tr></thead><tbody>' +
     names.map(n => {
@@ -1421,7 +1421,7 @@ function heatmapCard(a) {
         `<td class="n"><b>${a.per_engineer[n]}</b>` +
         (load.double_booked ? ` <span class="chip warn">${load.double_booked} doubled</span>` : '') +
         '</td></tr>';
-    }).join('') + '</tbody></table></div>';
+    }).join('') + '</tbody></table></div></div>';
 }
 
 // ---------------------------------------------------------------- re-plan
@@ -2132,9 +2132,10 @@ function draw() {
         if (g) g.style.maxHeight = `calc(100dvh - ${Math.round(g.getBoundingClientRect().top + scrollY)}px)`;
         wirePhoneGridZoom();
         placeSchedule();
+        if (!READONLY) wireBookings();
       }
       else if (PV === 'mine' && document.querySelector('.pm')) { syncTop(); wirePhoneSwitch(); }
-      else wirePhoneWeek();
+      else { wirePhoneWeek(); wireTeamQueue(); }
       return;
     }
     wireTeamQueue();
@@ -2143,7 +2144,7 @@ function draw() {
     wireColumnHover();
     // Dragging is an Engineers-mode action: you move a week between engineers, and a
     // Projects row has no engineer column to drop into.
-    if (SCHED.mode === 'engineer' && !READONLY) wireDrag();
+    if (SCHED.mode === 'engineer' && !READONLY) { wireDrag(); wireBookings(); }
     const fold = $('doneFold');
     if (fold) fold.addEventListener('click', () => { SHOW_FINISHED = !SHOW_FINISHED; paint(); });
   }
@@ -2194,18 +2195,6 @@ function wireDrag() {
     el.addEventListener('dragend', () => { DRAG = null; clear(); });
   });
 
-  wrap.querySelectorAll('.bk[data-hand]').forEach(el => {
-    el.addEventListener('click', async ev => {
-      ev.stopPropagation();
-      if (!await ask('Give this week back to the planner?', [`${el.dataset.p} · ${PH_WORD[el.dataset.ph] || el.dataset.ph} · week of ${shortDate(el.dataset.wk)}`,
-        'Your other manual changes stay.'], 'Give it back')) return;
-      const r = await post('/api/undo', { project: el.dataset.p, phase: el.dataset.ph,
-                                          week_start: el.dataset.wk });
-      if (!r.ok) return oops(r.error || 'Could not undo that.');
-      absorb(r);
-    });
-  });
-
   wrap.querySelectorAll('td[data-eng]').forEach(td => {
     td.addEventListener('dragover', ev => {
       if (!DRAG) return;
@@ -2227,6 +2216,58 @@ function wireDrag() {
       await confirmMove(move);
     });
   });
+}
+
+// The same move without dragging: click, tap or press Enter on a booking and pick who takes the
+// week. Everyone is listed with what they already hold, and a week moved by hand can be given back.
+function wireBookings() {
+  document.querySelectorAll('.gridwrap .bk[data-p]').forEach(el => {
+    el.addEventListener('click', () => moveForm(el));
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); moveForm(el); } });
+  });
+}
+function moveForm(el) {
+  const { p, ph, from, wk } = el.dataset, end = isoPlus(wk, 6), ci = SCHED.weeks.findIndex(w => w.start === wk);
+  const holds = n => { const c = SCHED.cells[SCHED.labels.indexOf(n)][ci]; return c ? new Set(c.items.map(x => x.p)).size : 0; };
+  const away = n => (BOOT.timeoff || []).some(t => t.type === 'Leave' && t.who.trim().toLowerCase() === n.toLowerCase() && t.from <= end && t.to >= wk);
+  const has = n => [away(n) && 'On leave', holds(n) ? `${holds(n)} project${holds(n) === 1 ? '' : 's'}` : !away(n) && 'Free'].filter(Boolean).join(' \u00b7 ');
+  const body = `<div class="mv-what"><b>${esc(p)}</b><span>${PH_WORD[ph] || esc(ph)} \u00b7 ${esc(bpRange(wk, end))}</span></div>` +
+    '<div class="mv" role="radiogroup" aria-label="Who takes the week">' + SCHED.labels.map(n => n === from
+      ? `<div class="now"><span></span>${esc(n)}<small>Has it now</small></div>`
+      : `<label><input type="radio" name="mv" value="${esc(n)}"><span>${esc(n)}</span><small>${has(n)}</small></label>`).join('') +
+    '</div><div class="mv-out" role="status"></div>';
+  const move = to => ({ project: p, phase: ph, week_start: wk, to_engineer: to });
+  // The booking is redrawn under a new name, so the keyboard goes to it there.
+  const done = r => {
+    absorb(r);
+    const now = [...document.querySelectorAll('.gridwrap .bk[data-p]')].find(x => x.dataset.p === p && x.dataset.ph === ph && x.dataset.wk === wk);
+    FOCUS = now ? { home: 'view', sig: focusSig(now), n: 0, view: VIEW } : null;
+  };
+  const d = panel('Move this week', body, '<button class="btn primary" disabled>Move week</button>' +
+    (el.hasAttribute('data-hand') ? '<button type="button" class="btn" id="mvBack">Give it back</button>' : ''), async () => {
+    const r = await post('/api/reassign', { ...move(d.querySelector(':checked').value), confirmed: true });
+    if (!r.ok) return r;
+    done(r);
+  });
+  const out = d.querySelector('.mv-out'), go = d.querySelector('footer .primary'), back = d.querySelector('#mvBack');
+  // What the move would cost is asked before it is made; nothing is written until Move week.
+  d.querySelectorAll('[name=mv]').forEach(x => x.addEventListener('change', async () => {
+    go.disabled = true; out.innerHTML = '';
+    d.querySelector('.bp-errs').innerHTML = '';
+    let r;
+    try { r = await post('/api/reassign', move(x.value)); } catch (e) { r = { ok: false, error: 'Could not check that. Try again.' }; }
+    if (!x.checked) return;                       // another name was picked while this one was being checked
+    out.innerHTML = r.ok ? r.warnings.map(w => `<div>${esc(w.text)}</div>`).join('') : `<div class="bad">${esc(r.error || 'Could not move that.')}</div>`;
+    go.disabled = !r.ok;
+  }));
+  if (back) back.addEventListener('click', async () => {
+    back.disabled = true;
+    let r;
+    try { r = await post('/api/undo', { project: p, phase: ph, week_start: wk }); } catch (e) { r = { ok: false, error: 'That did not save. Check the connection and try again.' }; }
+    if (!r.ok) { back.disabled = false; out.innerHTML = `<div class="bad">${esc(r.error || 'Could not undo that.')}</div>`; return; }
+    done(r); d.close();
+  });
+  d.querySelector('[name=mv]').focus();
 }
 
 // Two calls on purpose: the first asks what the move would cost and writes nothing,
