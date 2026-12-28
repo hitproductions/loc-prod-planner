@@ -157,8 +157,11 @@ for both phases under Weeks.
 
 Built to be printed: the nav and controls drop out, and it lays out as a document.
 
-## Not done yet
+## Done since this was written
 
-- `sources/sheets.js` — read and write the real spreadsheet. Needs a service account
-  with access to the sheet. Everything else is built to sit behind it unchanged.
-- Auth. Right now anyone who can reach the port can read and change the book.
+- `sources/sheets.js` — reads and writes the real spreadsheet through a service account
+  (a key file locally, the platform's own identity on Cloud Run).
+- Sign-in. Google on the Cloud Run copy, Lokal on the local one, one link for everyone;
+  the sheet's Access and Engineers tabs decide who edits and who sees the read-only view
+  (`deploy/GOOGLE-LOGIN.md`, `deploy/ACCESS-AND-LIMITS-UPDATE.md`).
+- The separate read-only site is gone: who can edit is decided by permission.

@@ -129,6 +129,7 @@ const G_MARK = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335"
 const PAGE = (msg, c, retry) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Loc Prod Planner</title>
+<link rel="icon" href="data:,">
 <style>
  @font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url("/fonts/Inter-Regular.woff2") format("woff2")}
  @font-face{font-family:"Inter";font-weight:700;font-display:swap;src:url("/fonts/Inter-Bold.woff2") format("woff2")}
@@ -325,6 +326,11 @@ async function googleGate(req, res, url) {
 
 // A change must come from this site, as JSON. The session cookie is SameSite=Lax, which
 // already stops another site posting with it; this refuses what slips past anyway.
+//
+// The origin is REQUIRED (reviewed 2026-12-28). It used to be checked only when present,
+// which waved through a write with no Origin at all — and every browser sends Origin on
+// a POST, so requiring it costs a real client nothing. Content-type is asked first so a
+// non-JSON body still gets the 415 that says so.
 function writeCheck(req, res) {
   if (!enabled()) return true;
   const deny = (status, msg) => {
@@ -332,16 +338,15 @@ function writeCheck(req, res) {
     return res.end(JSON.stringify({ ok: false, error: msg })), false;
   };
   if (!req.googleUser) return deny(401, 'Not signed in.');
-  const o = req.headers.origin;
-  if (o) {
-    let host = '';
-    try { host = new URL(o).host; } catch (e) { host = ''; }
-    const want = cfg().base ? new URL(cfg().base).host
-      : String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    if (host !== want) return deny(403, 'Request origin not allowed.');
-  }
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') return deny(415, 'JSON content type required.');
+  const o = req.headers.origin;
+  if (!o) return deny(403, 'Request origin not allowed.');
+  let host = '';
+  try { host = new URL(o).host; } catch (e) { host = ''; }
+  const want = cfg().base ? new URL(cfg().base).host
+    : String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!host || host !== want) return deny(403, 'Request origin not allowed.');
   return true;
 }
 
