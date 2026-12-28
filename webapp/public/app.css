@@ -225,6 +225,20 @@ table.projects tbody tr:is([data-title],[data-ev]){cursor:pointer}
 label.inline{font-size:10px; font-weight:700; text-transform:uppercase;
   letter-spacing:0.07em; color:var(--fg2); margin:0 2px 0 6px}
 .bar-row select{width:auto; padding:5px 8px; font-size:12px}
+
+/* Zoom for the desktop Schedule (Tara, 2026-12-29): − Fit + beside From/To, the same
+   control the phone Grid has, at the toolbar's own height (the .btn.small is 26px).
+   The grid itself is scaled by CSS zoom on the table, so the pinned column and header
+   still stick; the toolbar stays the size it was. */
+.sz-zoom{display:flex; border:1px solid var(--black); background:var(--bg1)}
+.sz-zoom button{height:26px; min-width:28px; border:0; background:var(--bg1); color:var(--black);
+  display:grid; place-items:center; font:700 10px/1 var(--font); letter-spacing:0.06em;
+  text-transform:uppercase; cursor:pointer; padding:0 8px}
+.sz-zoom button + button{border-left:1px solid var(--black)}
+.sz-zoom button svg{width:14px; height:14px}
+.sz-zoom button:disabled{color:var(--line); cursor:default}
+.sz-zoom button[aria-pressed="true"]{background:var(--black); color:#fff}
+.sz-zoom button:focus-visible{outline:3px solid var(--red); outline-offset:2px}
 /* Projects mode. Two sticky header rows: the month band pins to the top and the
    day-range row pins directly beneath it, offset by the band's height — both at top:0
    would overlap. */

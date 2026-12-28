@@ -175,6 +175,7 @@ function scheduleBar() {
     `<label class="inline">From</label>${sel('qFrom', RANGE.from)}` +
     `<label class="inline">To</label>${sel('qTo', RANGE.to)}` +
     '<button class="btn small" id="qAll">All</button>' +
+    scheduleZoomGroup() +
     `<span class="hint" style="margin:0 0 0 12px">${d.weeks.length} weeks</span></div>`;
 }
 
@@ -206,6 +207,51 @@ function wireScheduleBar() {
   if (to) to.addEventListener('change', apply);
   const all = $('qAll');
   if (all) all.addEventListener('click', () => { RANGE = { from: null, to: null }; loadSchedule(); });
+}
+
+// Zoom for the desktop Schedule (Tara, 2026-12-29): − / Fit / + in the toolbar beside
+// From/To, the same control the phone Grid has. CSS zoom scales the table itself, so the
+// pinned week column and the header keep working at any size. Fit shrinks the grid until
+// its whole width shows — it never enlarges, and it stops at SZ_MIN: a year of weeks cannot
+// be made to fit the window and still be read, so in that case Fit is off. Remembered on
+// this device only.
+let SZ = (() => { try { const z = parseFloat(localStorage.getItem('sz')); return z > 0 ? z : 1; } catch (e) { return 1; } })();
+const SZ_MIN = 0.5, SZ_MAX = 1.6, SZ_STEP = 1.15;
+
+function scheduleZoomGroup() {
+  const icon = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  return '<span class="sz-zoom" role="group" aria-label="Zoom">' +
+    `<button type="button" id="szOut" aria-label="Zoom out" title="Zoom out">${icon('M4 10h12')}</button>` +
+    '<button type="button" id="szFit" aria-pressed="false">Fit</button>' +
+    `<button type="button" id="szIn" aria-label="Zoom in" title="Zoom in">${icon('M4 10h12M10 4v12')}</button></span>`;
+}
+
+function wireScheduleZoom() {
+  const wrap = document.querySelector('.gridwrap'), table = wrap && wrap.querySelector('table.sched');
+  const out = $('szOut'), inn = $('szIn'), fitBtn = $('szFit');
+  if (!wrap || !table || !out || !inn || !fitBtn) return;
+  table.style.zoom = 1;
+  const natural = table.scrollWidth;                   // the grid's own width at 100%
+  const fit = () => Math.min(1, wrap.clientWidth / natural);
+  const apply = (z, keep) => {
+    const old = parseFloat(table.style.zoom) || 1;
+    z = Math.max(SZ_MIN, Math.min(SZ_MAX, z));
+    const top = wrap.scrollTop, left = wrap.scrollLeft;
+    table.style.zoom = z;
+    if (keep) { wrap.scrollTop = top * z / old; wrap.scrollLeft = left * z / old; }
+    SZ = z;
+    try { localStorage.setItem('sz', String(z)); } catch (e) { /* per-device convenience only */ }
+    out.disabled = z <= SZ_MIN + 0.001;
+    inn.disabled = z >= SZ_MAX - 0.001;
+    fitBtn.disabled = fit() < SZ_MIN - 0.0001;
+    fitBtn.title = fitBtn.disabled ? 'Too wide to fit at a readable size — use Zoom out'
+                                   : 'Shrink the grid until the whole width shows';
+    fitBtn.setAttribute('aria-pressed', String(Math.abs(z - fit()) < 0.01));
+  };
+  apply(SZ, false);
+  out.addEventListener('click', () => apply(SZ / SZ_STEP, true));
+  inn.addEventListener('click', () => apply(SZ * SZ_STEP, true));
+  fitBtn.addEventListener('click', () => apply(fit(), true));
 }
 
 // Weeks DOWN, engineers ACROSS. Only ~8 columns, so each is wide enough for a project
@@ -2093,7 +2139,11 @@ function placeSchedule() {
   const w0 = wrap.getBoundingClientRect();
   if (SCHED.mode === 'project') {
     const th = wrap.querySelector('th.nowcol');
-    if (th) wrap.scrollLeft = Math.max(0, th.getBoundingClientRect().left - w0.left + wrap.scrollLeft - 250 - th.offsetWidth * 2);
+    // The grid may be zoomed: getBoundingClientRect is in on-screen px already, but
+    // offsetWidth and the 250px pinned column are the table's own px, so scale those.
+    const tbl = wrap.querySelector('table.sched');
+    const z = (tbl && parseFloat(tbl.style.zoom)) || 1;
+    if (th) wrap.scrollLeft = Math.max(0, th.getBoundingClientRect().left - w0.left + wrap.scrollLeft - (250 + th.offsetWidth * 2) * z);
   } else {
     const row = wrap.querySelector('tr.nowrow'), head = wrap.querySelector('thead');
     // two weeks of the past stay above it, for context
@@ -2139,6 +2189,7 @@ function draw() {
     }
     wireTeamQueue();
     wireScheduleBar();
+    wireScheduleZoom();
     placeSchedule();
     wireColumnHover();
     // Dragging is an Engineers-mode action: you move a week between engineers, and a
