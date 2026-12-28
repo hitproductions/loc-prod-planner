@@ -2720,6 +2720,19 @@ section('Read-only instance: the refusal is on the server, not in the page');
   const form = book.slice(book.indexOf('function moveForm'), book.indexOf('// Two calls on purpose'));
   ok('picking a name only asks: the move is confirmed by Move week alone', (form.match(/confirmed: true/g) || []).length === 1 && form.indexOf('confirmed: true') < form.indexOf("addEventListener('change'"));
   ok('a phone grid is scrolled, never dragged', /isPhone\(\) \? '' : ' draggable="true"'/.test(book));
+  // Zoom for the desktop Schedule (Tara, 2026-12-29): − Fit + in the toolbar, the grid
+  // scaled by CSS zoom, remembered per device, clamped; wired for the desktop grid only.
+  ok('the desktop Schedule has zoom out, fit and zoom in in its toolbar',
+     /scheduleZoomGroup\(\)/.test(book) && /id="szOut"/.test(book) && /id="szFit"/.test(book) && /id="szIn"/.test(book));
+  ok('the zoom scales the table, is remembered per device and is clamped',
+     /table\.style\.zoom = z/.test(book) && /localStorage\.getItem\('sz'\)/.test(book) &&
+     /SZ_MIN = 0\.5, SZ_MAX = 1\.6/.test(book));
+  ok('and it is wired once, on the desktop grid (the phone Grid keeps its own zoom)',
+     (book.match(/wireScheduleZoom\(\);/g) || []).length === 1 &&
+     /wirePhoneGridZoom\(\);/.test(book));
+  ok('the zoom group is styled at toolbar height and never inside the phone views\' rules',
+     /\.sz-zoom button\{height:26px/.test(text('app.css')) &&
+     !/\.sz-zoom/.test(text('app.css').slice(text('app.css').indexOf('/* Planners on a phone (2026-12-24)'))));
   const phoneCss = text('app.css').slice(text('app.css').indexOf('/* Planners on a phone (2026-12-24)'));
   ok('the planners\' phone styles leave the engineers\' phone views alone', phoneCss.length > 1000 && !/\.(pw|pm|pg)[-. ,{]/.test(phoneCss.replace(/\/\*[^]*?\*\//g, '')));
   ok('no plain browser pop-ups are left', !/\b(alert|confirm)\(/.test(code));
