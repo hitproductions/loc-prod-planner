@@ -2701,7 +2701,10 @@ section('Read-only instance: the refusal is on the server, not in the page');
   const lv = calendar([{ type: 'Leave', who: 'John', from: '2027-03-22', to: '2027-03-24', note: '' }]);
   ok('leave shades nothing and is still listed', !/bp-hw|class="d hol"/.test(lv) && /bp-off lv/.test(lv));
   ok('no holidays, or none in these weeks, leaves the calendar as it was', [[], [hol('2029-01-01', '2029-01-01', 'Far')]].every(t => !/bp-hw|bp-hols|d hol/.test(calendar(t))));
-  ok('on one screen the names keep to one line', /class="bp-off hol"[^>]*><span data-w=/.test(calendar([hol('2027-03-22', '2027-03-28', 'Holy Week')], { fit: true })));
+  const fit = calendar([hol('2027-03-22', '2027-03-28', 'Holy Week')], { fit: true });
+  ok('on one screen the week is still shaded, and hovering its date has the name', /bp-hw/.test(fit) && !/bp-hols/.test(fit) && /class="d hol" title="Holy Week"/.test(fit));
+  ok('names are listed under the dates otherwise', /class="bp-hols"><span [^>]*>Holy Week<\/span>/.test(spring));
+  ok('a word wider than its week gets the room, and only that', /<span class="w"[^>]*>Independence Day</.test(calendar([hol('2027-06-12', '2027-06-12', 'Independence Day')])) && !/class="w"/.test(spring));
 
   const css = text('app.css'), token = n => css.match(new RegExp('--' + n + ':(#[0-9A-Fa-f]{6})'))[1];
   const lum = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)

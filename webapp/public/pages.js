@@ -248,13 +248,12 @@ function calendarYear() {
       return `<div class="bp-off lv" style="left:${pc(x.a)};width:${pc(x.z - x.a)};top:${2 + x.lane * 22}px" ` +
         `title="${esc(name + ', ' + when + (x.t.note ? ', ' + x.t.note : ''))}"><span ${words([`${name} ${when}`, name])}>${esc(name)}</span></div>`;
     }).join('') + '</div></div>';
-  // A holiday's name wraps inside its week, so it can be read without hovering. A grid, because
-  // how tall a wrapped name is cannot be known here. Whole year on one screen: one line, if it fits.
-  const holRow = !hols.length ? '' : `<div class="bp-row thin"><div class="pin"><small>Holidays</small></div><div class="trk">${now}<div class="bp-hols">` +
+  // Holiday names wrap under their week's date. A grid, because how tall a wrapped name is cannot
+  // be known here. With the whole year on one screen they do not fit: hovering the date has them.
+  const holRow = !hols.length || BP.fit ? '' : `<div class="bp-row bp-holrow"><div class="pin"><small>Holidays</small></div><div class="trk">${now}<div class="bp-hols">` +
     hols.map(x => {
-      const when = bpRange(x.t.from, x.t.to), name = x.t.note || 'Holiday';
-      return `<div class="bp-off hol" style="grid-column:${x.a + 1} / span ${x.z - x.a}" title="${esc(name + ', ' + when)}">` +
-        (BP.fit ? `<span ${words([name])}>${esc(name)}</span>` : esc(name)) + '</div>';
+      const name = x.t.note || 'Holiday';                         // "Independence" is wider than a week
+      return `<span${/\S{12}/.test(name) ? ' class="w"' : ''} style="grid-column:${x.a + 1} / span ${x.z - x.a}" title="${esc(name + ', ' + bpRange(x.t.from, x.t.to))}">${esc(name)}</span>`;
     }).join('') + '</div></div></div>';
 
   const rows = BOOT.projects.filter(p => p.status !== 'Cancelled').sort(byDue).map(p => {
