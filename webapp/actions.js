@@ -703,7 +703,12 @@ function setDeliverable(book, payload) {
 // Leave and holidays for the Overview Calendar: the whole list, replaced. Shown only; the planner
 // never reads it when booking (Tara, 2026-12-15: nothing built here changes production).
 function setTimeOff(book, payload) {
-  const t = D.cleanTimeOff((payload || {}).timeoff);
+  // Nothing sent is not the same as "the list is empty": a payload with no `timeoff` (a
+  // mistyped one, say) cleaned to [] and rewrote the tab blank. (Reviewed 2026-12-28.)
+  if (!payload || payload.timeoff === undefined) {
+    return { ok: false, error: 'No leave or holiday was sent. Refresh and try again.' };
+  }
+  const t = D.cleanTimeOff(payload.timeoff);
   if (t.errors.length) return { ok: false, errors: t.errors, at: t.at, error: t.errors.join(' ') };
   const was = book.timeoff || [];
   if (JSON.stringify(was) === JSON.stringify(t.list)) return { ok: false, error: 'Nothing changed.' };

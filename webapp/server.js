@@ -48,8 +48,9 @@ if (SOURCE === 'sheets') {
 
 // A read-only instance. This is the actual boundary for the view-only page: a flag in
 // the browser stops the UI offering an edit, but anyone can POST to /api/reassign with
-// curl, so the refusal has to live here. Start a second process with PLANNER_READONLY=1
-// on another port and give engineers THAT link.
+// curl, so the refusal has to live here. Set PLANNER_READONLY=1 to make a whole process
+// read-only — handy for looking at the live book locally. The separate engineer SITE is
+// gone (Tara, 2026-12-22): one link, and the sign-in decides (see readOnlyFor below).
 //
 // Two instances against one sheet is safe in this direction only: the read-only one
 // holds no re-plan stash and never writes, so the single-instance rule (§ store.js)
@@ -111,6 +112,32 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
                 '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
                 '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
                 '.svg': 'image/svg+xml', '.webp': 'image/webp' };
+
+// Sent on EVERY answer — the sign-in page, the refusals, the API and the static files alike.
+//
+// frame-ancestors 'none' is the one that matters: the session cookie is SameSite=Lax, so
+// another site cannot call the API with it, but it CAN put '/' in an iframe — and inside
+// that frame the page is same-origin and its own fetch carries the cookie, so a
+// click-jacked button would make a real change. (Reviewed 2026-12-28.)
+//
+// Scripts and styles stay 'unsafe-inline' on purpose: the pages use inline styles
+// throughout and index.html/view.html set window.READONLY inline. The protection against
+// bad HTML is the escaping in app.js/pages.js, not this line.
+const SECURITY_HEADERS = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+};
+function securityHeaders(req, res) {
+  for (const k in SECURITY_HEADERS) res.setHeader(k, SECURITY_HEADERS[k]);
+  // HSTS only when the request arrived over HTTPS (Cloud Run terminates TLS and says so).
+  // On a plain-http LAN box the header is meaningless and must not pin anything.
+  if ((req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')
+    res.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains');
+}
 
 function send(res, code, body, type) {
   res.writeHead(code, { 'content-type': type || 'application/json; charset=utf-8',
@@ -188,8 +215,9 @@ const ACTIONS = {
   '/api/set-deliverable': (b, p) => actions.setDeliverable(b, p),
   '/api/set-timeoff':   (b, p) => actions.setTimeOff(b, p),
   '/api/clear-ghosts':  (b, p) => actions.clearOrphans(b, p),
-  '/api/replan':        (b, p) => previewReplan(b, p),      // async
-  '/api/replan-apply':  (b, p) => applyReplan(b, p),
+  // Both take the request as a third argument: the preview stash is per signed-in person.
+  '/api/replan':        previewReplan,      // async
+  '/api/replan-apply':  applyReplan,
   '/api/rollback':      (b, p) => rollback(b, p),
 };
 
@@ -287,34 +315,71 @@ function describe(path, r) {
 // store version it was computed against; apply refuses if that has changed rather than
 // writing a plan nobody was shown. The client never sends the change set back: it
 // holds the token only.
-let STASH = null;
+//
+// One entry PER PERSON, keyed by a random token: it used to be a single slot for the
+// whole process, so a second planner's preview silently replaced the first's and either
+// could apply the other's plan. (Reviewed 2026-12-28.)
+const STASH = new Map();            // token -> { version, change, at, by }
+const STASH_MAX = 8, STASH_TTL_MS = 60 * 60 * 1000;
+function pruneStash() {
+  const now = Date.now();
+  for (const [t, e] of STASH) if (now - e.at > STASH_TTL_MS) STASH.delete(t);
+  while (STASH.size > STASH_MAX) STASH.delete(STASH.keys().next().value);
+}
 
-async function previewReplan(book, p) {
+// One solve at a time. A re-plan peaks near 184 MB and the instance has 512 Mi, so two at
+// once can take the service down for everybody — and --max-instances 1 means there is no
+// second instance to fall back to. A second caller on the SAME book version (the same day
+// and the same store version) waits on the solve already in flight and gets its answer;
+// the inputs are identical, so that is the same plan, not a different one. A caller on a
+// different version waits its turn and solves its own, so the shared result is never
+// shaped against a book it was not computed from. (Reviewed 2026-12-28.)
+let SOLVING = null;                 // { key, promise }
+function solveShared(book, today) {
+  const key = `${today}|${store.version()}`;
+  if (SOLVING && SOLVING.key === key) return SOLVING.promise;
+  const prev = SOLVING ? SOLVING.promise.catch(() => {}) : Promise.resolve();
+  const promise = prev.then(() => solveReplan(book, today));
+  const entry = { key, promise };
+  SOLVING = entry;
+  const settle = () => { if (SOLVING === entry) SOLVING = null; };
+  promise.then(settle, settle);
+  return promise;
+}
+
+async function previewReplan(book, p, req) {
   // Off the main thread: a deep search takes seconds, and the grid must still load for
   // anyone else looking at it while this one is thinking.
+  const today = p.today || TODAY();
   const rows = actions.live(book);
-  const raw = await solveReplan(book, p.today || TODAY());
-  const r = actions.shapeReplan(book, rows, raw, p.today || TODAY());
+  const raw = await solveShared(book, today);
+  const r = actions.shapeReplan(book, rows, raw, today);
   if (r.change) {
-    STASH = { version: store.version(), change: r.change, at: Date.now() };
-    r.token = String(STASH.version);
+    pruneStash();
+    const by = signedInEmail(req) || '';
+    for (const [t, e] of STASH) if (e.by === by) STASH.delete(t);   // one live preview each
+    const token = `${store.version()}.${crypto.randomBytes(6).toString('hex')}`;
+    STASH.set(token, { version: store.version(), change: r.change, at: Date.now(), by });
+    r.token = token;
   }
   delete r.change;          // the plan is the server's to hold, not the client's to keep
   return r;
 }
 
-function applyReplan(book, p) {
-  if (!STASH) return { ok: false, error: 'Nothing to apply — run the preview first.' };
-  if (String(p.token) !== String(STASH.version)) {
-    return { ok: false, error: 'That preview is out of date.' };
+function applyReplan(book, p, req) {
+  const token = String(p.token == null ? '' : p.token);
+  const entry = STASH.get(token);
+  if (!entry) return { ok: false, error: 'Nothing to apply — run the preview first.' };
+  if (entry.by !== (signedInEmail(req) || '')) {
+    return { ok: false, error: 'That preview was run by someone else. Run your own preview.' };
   }
-  if (store.version() !== STASH.version) {
-    STASH = null;
+  if (store.version() !== entry.version) {
+    STASH.delete(token);
     return { ok: false, error: 'The book changed since the preview. Run it again to see ' +
       'what a re-plan would do now.' };
   }
-  const change = STASH.change;
-  STASH = null;
+  STASH.delete(token);
+  const change = entry.change;
   return { ok: true, applied: true,
            superseded: (change.supersede || []).length,
            appended: (change.append || []).length,
@@ -322,18 +387,28 @@ function applyReplan(book, p) {
 }
 
 function readBody(req, raw) {
+  // A bad body is the caller's mistake: 400, not 500. The status rides on the error so the
+  // one catch in the handler can tell them apart.
+  const bad = msg => { const e = new Error(msg); e.status = 400; return e; };
   return new Promise((resolve, reject) => {
     let n = 0; const parts = [];
     req.on('data', c => {
       n += c.length;
-      if (n > 1e6) { reject(new Error('Payload too large')); req.destroy(); return; }
+      if (n > 1e6) { reject(bad('Payload too large')); req.destroy(); return; }
       parts.push(c);
     });
     req.on('end', () => {
       const text = Buffer.concat(parts).toString('utf8');
       if (raw) return resolve(text);
-      try { resolve(text ? JSON.parse(text) : {}); }
-      catch (e) { reject(new Error('Body is not JSON')); }
+      let parsed;
+      try { parsed = text ? JSON.parse(text) : {}; }
+      catch (e) { return reject(bad('Body is not JSON')); }
+      // An action takes a payload of named fields. A JSON array, string, number or null is
+      // not one — it used to reach the actions as-is, where a missing `timeoff` read as an
+      // empty list and blanked the tab. (Reviewed 2026-12-28.)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        return reject(bad('Body must be a JSON object'));
+      resolve(parsed);
     });
     req.on('error', reject);
   });
@@ -376,6 +451,7 @@ function withPlannerSession(payload, req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const started = process.hrtime.bigint();
+  securityHeaders(req, res);
   try {
     // Before anything else, health included: an endpoint that answered without a cookie
     // would leak the book's size and prove the service exists. Off unless
@@ -387,6 +463,8 @@ const server = http.createServer(async (req, res) => {
     if (!(await accessGate(req, res))) return;
 
     if (url.pathname === '/api/health') {
+      if (req.method !== 'GET' && req.method !== 'HEAD')
+        return send(res, 405, '{"error":"GET only"}');
       // A real readiness probe, not a liveness ping. It loads the book if that has not
       // happened yet, so `ok` means "this instance can reach the spreadsheet and parse
       // it" — which is what a container healthcheck needs to know. Returning ok:true
@@ -450,7 +528,9 @@ const server = http.createServer(async (req, res) => {
       }
       const body = await readBody(req);
       const book = await store.get();
-      const result = await action(book, body);
+      // req too: the re-plan stash is kept per signed-in person, so both halves of the
+      // preview/apply pair know whose preview it is. Every other action ignores it.
+      const result = await action(book, body, req);
       // A change is written to the source before anything is reported as done, so a
       // failed write can never leave the app showing a state the sheet does not have.
       if (result.ok && result.change) {
@@ -488,10 +568,14 @@ result.schedule = api.schedule(
     if ((p === '/index.html' || p === '/view.html') && await readOnlyFor(req)) p = '/view.html';
     if (p.includes('..')) return send(res, 400, '{"error":"bad path"}');
     const file = path.join(__dirname, 'public', p);
-    if (!fs.existsSync(file)) return send(res, 404, '{"error":"not found"}');
+    // isFile(), not existsSync(): a directory (/fonts/, /login/) exists and then failed in
+    // readFileSync with EISDIR — a 500 for what is simply a path with nothing at it.
+    let st = null;
+    try { st = fs.statSync(file); } catch (e) { st = null; }
+    if (!st || !st.isFile()) return send(res, 404, '{"error":"not found"}');
     sendFile(req, res, file);
   } catch (e) {
-    send(res, 500, JSON.stringify({ error: String((e && e.message) || e) }));
+    send(res, (e && e.status) || 500, JSON.stringify({ error: String((e && e.message) || e) }));
   }
 });
 

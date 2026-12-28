@@ -38,7 +38,16 @@ const MANAGED_COLUMNS = ['Status', 'Completed',
   'Director', 'Production status', 'Category', 'Pre-production start', 'Pre-production end', 'Episodes',
   'Dub linguist', 'Sub linguist', 'Vocal director', 'Lyricist', 'Deliverables',
   // More than one submission date, and when each script is due (2026-12-23).
-  'Submissions', 'Script due dates'];
+  'Submissions', 'Script due dates',
+  // Everything else setup creates on a new sheet (reviewed 2026-12-28). A sheet that
+  // predates one of these had its value dropped silently on save — a Lock, an Atmos flag,
+  // a second recordist pick — because the write is mapped by header name and a missing
+  // header simply skipped the value. appsscript/20_Config.gs P_HEADERS is the list; the
+  // test that keeps this inside it still holds.
+  'Project', 'Client', 'Deadline', 'Phases D/E/M', 'Mix level', 'Music', 'Special', 'Atmos',
+  'Recordist pick', 'Recordist pick 2', 'Editor pick', 'Mixer pick',
+  'Dub wks', 'Edit wks', 'Mix wks', 'Recordist', 'Editor', 'Mixer', 'Warnings', 'Notes',
+  'Plotted', 'Locked'];
 // Row 1 of Projects is a banner, not headers. The other two start at row 1.
 const HEADER_ROW = { Projects: 2, Bookings: 1, Engineers: 1 };
 

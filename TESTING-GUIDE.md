@@ -9,8 +9,9 @@ Published for the lead at https://claude.ai/artifact/MvqZ842NTbPMY2ijxaDTYC
 
 ## Opening it
 
-**https://planner-63803252709.asia-southeast1.run.app** — password sent separately. It
-remembers you for 30 days.
+**https://planner-63803252709.asia-southeast1.run.app** — sign in with your
+@hitproductions.net Google account. Everyone uses the same link; engineers get the
+read-only view from their sign-in.
 
 The schedule starts empty; nothing in it is real work yet. The first click after a quiet
 spell takes a couple of seconds while it wakes, then it's instant.
@@ -24,7 +25,7 @@ spell takes a couple of seconds while it wakes, then it's instant.
 | 1 | Two engineers on one phase, picked by hand | **Applied** — Recordist pick + Recordist pick 2 on the project form |
 | 2 | "Project Complete" / archive status | **Applied** — Mark complete, keeps the record |
 | 3 | Monthly report of completed projects | **Applied** — Report tab, printable |
-| 4 | View-only access for engineers | **Applied** — read-only link at the end |
+| 4 | View-only access for engineers | **Applied** — same link; an engineer's sign-in opens the read-only view |
 | 5 | Sort the schedule by deadline or project | **Applied** — Deadline / A–Z buttons on Projects |
 | 6 | Atmos as its own flag, separate from Special | **Applied** — own column and own tickbox; only engineers marked for Atmos get Atmos mixes |
 | 7 | 2 overlaps = warning, 3 = overflow that must be reassigned; replaces FORCED | **Applied** — blue at two, red at three. FORCED colouring is gone |

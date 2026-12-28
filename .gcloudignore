@@ -10,3 +10,27 @@ lean-rule-wip
 attic
 preview
 *.md
+
+# Never upload a credential. `gcloud run deploy --source .` uploads the WORKING TREE,
+# not git, so a key or .env left beside the code goes straight into the GCS source
+# bucket and into the image layer. The cloud copy needs none: it runs as its own
+# service account. (Reviewed 2026-12-28.)
+*key.json
+key.json
+.env
+.env.*
+*.pem
+.clasprc.json
+*service-account*.json
+*credentials*.json
+
+# Not part of the app: docs, mockups and the agent skills directory. They were in the
+# image before (24 MB, with screenshots of live data in mockups/). (Reviewed 2026-12-28.)
+mockups
+.agents
+agent
+.claude
+.impeccable
+skills-lock.json
+TESTING-GUIDE.html
+loc_prod_planner_howto.html

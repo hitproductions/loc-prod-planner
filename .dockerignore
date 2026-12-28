@@ -14,3 +14,26 @@ attic
 preview
 *.md
 deploy/*.md
+
+# Never put a credential in the build context. The host's key file is bind-mounted at
+# run time (deploy/docker-compose.planner.yml), never copied into the image.
+# (Reviewed 2026-12-28.) Note: .dockerignore filters the build context only — the
+# bind mount of deploy/planner-key.json on the host still works.
+*key.json
+key.json
+.env
+.env.*
+*.pem
+.clasprc.json
+*service-account*.json
+*credentials*.json
+
+# Not part of the app: docs, mockups and the agent skills directory. (Reviewed 2026-12-28.)
+mockups
+.agents
+agent
+.claude
+.impeccable
+skills-lock.json
+TESTING-GUIDE.html
+loc_prod_planner_howto.html
