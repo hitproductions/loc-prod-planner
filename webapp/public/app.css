@@ -1220,6 +1220,7 @@ body:has(.pg) main{padding-bottom:0}
 .bp-dr h2{margin:0; font-size:17px; letter-spacing:-0.01em}
 .bp-dr .bd{flex:1; overflow:auto; padding:18px 20px 40px; display:grid; gap:18px; align-content:start}
 .bp-dr footer{display:flex; gap:8px; padding:14px 20px; border-top:1px solid var(--line)}
+.bp-dr footer .far{margin-left:auto}
 .bp-dr .g2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
 .bp-ph{display:grid; grid-template-columns:124px 1fr 1fr; gap:8px 10px; align-items:center; font-size:13px}.bp-ph .hd{font-size:12px; color:var(--fg2)}
 .bp-ph > :nth-child(3n) .calpop,.bp-dr .bp-to .dbox + .dbox .calpop{left:auto; right:0}

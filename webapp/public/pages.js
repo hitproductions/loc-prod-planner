@@ -138,6 +138,10 @@ function ask(question, lines, yes, no, careful) {
     d.querySelector(careful ? '[value=no]' : '[value=yes]').focus();
   });
 }
+// Cancelling is offered in two places, and says the same thing in both.
+const askCancel = (title, more) => ask(`Cancel ${title}?`,
+  ['Its weeks go back to the engineers holding them and it drops out of the list. The project row stays.', ...(more || [])],
+  'Cancel project', 'Keep project', true);
 function took(r) {
   if (r.boot) BOOT = r.boot;
   if (r.schedule) SCHED = r.schedule;
@@ -369,14 +373,15 @@ function bpFlash() {
 
 // ---- the side panel every form on these pages opens in
 // `find` names its boxes for showErrors. Typed work is never dropped without asking.
-function panel(title, body, foot, onSubmit, find) {
+// `far` is a button kept away from the others; beside one, the way out says Close.
+function panel(title, body, foot, onSubmit, find, far) {
   closeCal();
   document.querySelectorAll('dialog.bp-dr').forEach(d => d.remove());
   const d = document.createElement('dialog');
   d.className = 'bp-dr';
   d.setAttribute('aria-label', title);
   d.innerHTML = `<form method="dialog" novalidate><header><h2>${esc(title)}</h2><button type="button" class="bp-x" data-close aria-label="Close">${BP_X}</button></header>` +
-    `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>Cancel</button></footer></form>`;
+    `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>${far ? 'Close' : 'Cancel'}</button>${far || ''}</footer></form>`;
   document.body.appendChild(d);
   const state = () => JSON.stringify([...d.querySelectorAll('.bd input,.bd select')].map(x => x.value));
   let was = '';
@@ -400,6 +405,7 @@ function panel(title, body, foot, onSubmit, find) {
   wireBoxes(d);
   d.showModal();
   was = state();
+  d.typed = () => state() !== was;
   return d;
 }
 // The buttons under a form become the question, so nothing opens on top of what was typed.
@@ -474,12 +480,29 @@ function projectForm(title) {
     // A row left blank is not sent, so the server's count skips it.
     if (k === 'sub') { const row = (sent[i] || d.querySelector('.sr')); return row && row.querySelectorAll('input')[part === 'date' ? 1 : 0]; }
     return $('c_' + k);
-  });
+  }, p && !p.status ? '<button type="button" class="btn danger far" id="c_cancel">Cancel project</button>' : '');
+  if ($('c_cancel')) $('c_cancel').addEventListener('click', () => cancelFromPanel(d, p.title));
   const lone = () => d.querySelector('#c_rows').classList.toggle('one', d.querySelectorAll('.sr').length === 1);
   d.querySelector('#c_more').addEventListener('click', () => { $('c_rows').insertAdjacentHTML('beforeend', subRow({ name: '', date: '' })); const el = $('c_rows').lastElementChild; wireBoxes(el); lone(); el.querySelector('input').focus(); });
   d.querySelector('#c_rows').addEventListener('click', e => { const x = e.target.closest('.bp-x'); if (x) { x.closest('.sr').remove(); lone(); } });
   lone();
   d.querySelector('#c_title').focus();
+}
+
+// The same cancel as the project form on Technical Team, for whoever looks for it here first.
+async function cancelFromPanel(d, title) {
+  const more = ['To bring it back: Technical Team, Projects, Show closed. Its engineers are then assigned again.'];
+  if (d.typed()) more.unshift('What you changed in this form is not saved.');
+  if (!await askCancel(title, more)) return;
+  const btns = [...d.querySelectorAll('footer .btn')], b = d.querySelector('#c_cancel');
+  btns.forEach(x => { x.disabled = true; });
+  b.textContent = 'Cancelling\u2026';
+  let r;
+  try { r = await post('/api/set-status', { title, status: 'Cancelled' }); }
+  catch (x) { r = { ok: false, error: 'That did not save. Check the connection and try again.' }; }
+  if (!r.ok) { btns.forEach(x => { x.disabled = false; }); b.textContent = 'Cancel project'; showErrors(d, r, () => null); return; }
+  took(r); paint(); d.close();
+  toast(`${title} is cancelled.`, [['Show closed projects', () => { SHOW_DONE = true; goTo('projects'); }]]);
 }
 
 // ---- leave and holidays

@@ -293,7 +293,8 @@ line down their left edge, so you can see at a glance what is settled.
 
 ### Cancelling
 
-Open the project → **Cancel project**. It comes off the schedule but the row stays,
+Click the project on the **Overview Calendar**, or open it in **Technical Team → Projects**,
+then press **Cancel project**. It comes off the schedule but the row stays,
 marked cancelled, and its history is kept.
 
 ---

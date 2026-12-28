@@ -1955,8 +1955,7 @@ function openForm(title) {
     // Cancelling frees the weeks, so it is the one status change that alters the
     // schedule. Say so before doing it.
     if (!(to
-      ? await ask(`Cancel ${p.title}?`, ['Its weeks go back to the engineers holding them and it drops out of the list. The project row stays.'],
-        'Cancel project', 'Keep project', true)
+      ? await askCancel(p.title)
       : await ask(`Reinstate ${p.title}?`, ['It has no schedule any more. Use Save & re-plot, or a re-plan, to give it one.'], 'Reinstate'))) return;
     const r = await post('/api/set-status', { title: p.title, status: to });
     if (!r.ok) { $('f_out').innerHTML = `<div class="msg">${esc(r.error)}</div>`; return; }
