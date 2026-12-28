@@ -1,20 +1,23 @@
 #!/bin/sh
 # Deploy the planner to Google Cloud Run.
 #
-# PRIVATE BY DEFAULT. The service is deployed with --no-allow-unauthenticated, so there
-# is no public URL: you reach it through an authenticated local tunnel (see below). That
-# matters because the app authenticates nobody — a public Cloud Run URL would put the
-# whole schedule on the open internet.
+# Two ways to deploy, and they are not equivalent:
 #
-#   ./deploy/cloudrun.sh                 # deploy (private)
-#   ./deploy/cloudrun.sh --public        # deploy public, behind Google sign-in
+#   ./deploy/cloudrun.sh --public        # THE PRODUCTION WAY: public URL, behind Google sign-in.
+#                                        # Everyone signs in with their @hitproductions.net account
+#                                        # and the sheet's Access / Engineers tabs decide who may
+#                                        # edit (deploy/GOOGLE-LOGIN.md). This is what is live.
+#   ./deploy/cloudrun.sh                 # no public URL: --no-allow-unauthenticated, reached
+#                                        # through an authenticated tunnel. Anyone who can reach
+#                                        # the tunnel can edit, so keep it for checking a build.
+#
 #   ./deploy/cloudrun.sh --setup-secret  # once: store the Google client secret in Secret Manager
 #
 # The Google client secret lives in Secret Manager, not in a setting typed at each deploy
 # (Tara, 2026-10-30): --setup-secret stores it once, every deploy reads it from there. Run
 # --setup-secret again only if the secret is rotated in the Google Cloud console.
 #
-# Then, to use it:
+# To look at a private deploy:
 #   gcloud run services proxy planner --region asia-southeast1 --port 8127
 #   ...and open http://localhost:8127
 set -eu

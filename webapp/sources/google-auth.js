@@ -104,33 +104,46 @@ function createAuth(keyPath, scope) {
     return token;
   }
 
-  // Every Sheets call goes through here so auth, errors and retries live in one place.
+  // Every Sheets call goes through here so auth and errors live in one place.
   async function api(path, init) {
-    const t = await accessToken();
-    const res = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
-      ...init,
-      headers: { ...(init && init.headers), authorization: `Bearer ${t}`,
-                 'content-type': 'application/json' },
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = (body.error && body.error.message) || res.statusText;
-      if (res.status === 403) {
-        throw new Error(`Google said no (403): ${msg}\n` +
-          `  → share the spreadsheet with ${key.client_email} as an Editor.`);
-      }
-      if (res.status === 404) {
-        throw new Error(`Spreadsheet not found (404): ${msg}\n` +
-          '  → check PLANNER_SHEET_ID is the long id from the sheet URL.');
-      }
-      // The status is attached, not just spelled into the message, so a caller can
-      // branch on it without matching English. readEvents needs exactly this to tell
-      // "that tab does not exist yet" from a real failure.
-      const err = new Error(`Sheets API ${res.status}: ${msg}`);
-      err.status = res.status;
-      throw err;
+    const method = String((init && init.method) || 'GET').toUpperCase();
+    // A READ is safe to try again: a 429 or a 5xx from Google is transient, and failing a
+    // whole page over one made a blip look like an outage. A write is NOT retried — an
+    // append that succeeded but answered badly would be written twice. (Reviewed 2026-12-28.)
+    const attempts = method === 'GET' ? 3 : 1;
+    let res, body;
+    for (let i = 1; ; i++) {
+      const t = await accessToken();
+      res = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
+        ...init,
+        headers: { ...(init && init.headers), authorization: `Bearer ${t}`,
+                   'content-type': 'application/json' },
+      });
+      body = await res.json().catch(() => ({}));
+      if (res.ok) return body;
+      const transient = res.status === 429 || res.status >= 500;
+      if (!transient || i >= attempts) break;
+      await new Promise(r => setTimeout(r, 200 * i));
     }
-    return body;
+    const msg = (body.error && body.error.message) || res.statusText;
+    if (res.status === 403) {
+      // whoAmI(), not key.client_email: on Cloud Run there IS no key file (the platform
+      // hands out tokens), so reading key.client_email here threw a TypeError and the
+      // sentence that says what to do was never shown. (Reviewed 2026-12-28.)
+      const who = await whoAmI().catch(() => 'the attached service account');
+      throw new Error(`Google said no (403): ${msg}\n` +
+        `  → share the spreadsheet with ${who} as an Editor.`);
+    }
+    if (res.status === 404) {
+      throw new Error(`Spreadsheet not found (404): ${msg}\n` +
+        '  → check PLANNER_SHEET_ID is the long id from the sheet URL.');
+    }
+    // The status is attached, not just spelled into the message, so a caller can
+    // branch on it without matching English. readEvents needs exactly this to tell
+    // "that tab does not exist yet" from a real failure.
+    const err = new Error(`Sheets API ${res.status}: ${msg}`);
+    err.status = res.status;
+    throw err;
   }
 
   // Resolved lazily: with no key file the identity is whatever Cloud Run was told to

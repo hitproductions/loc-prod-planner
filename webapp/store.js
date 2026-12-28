@@ -64,6 +64,13 @@ function createStore(sourceName, opts) {
     // schedule is still correct and one entry is missing, which is the right way round.
     async write(change, meta) {
       const result = await source.write(change);
+      // A value with nowhere to go means the sheet is missing a column. The source reports
+      // it; nobody showed it. Logged here so a silent skip can be seen in the container log
+      // (the heal list in sheets.js MANAGED_COLUMNS is what stops it happening at all).
+      if (result && Array.isArray(result.skipped_columns) && result.skipped_columns.length) {
+        console.warn('the sheet has no column for: ' + result.skipped_columns.join(', ') +
+                     ' — those values were not written');
+      }
       book = null;
       events = null;      // an entry is about to be appended
       version++;
