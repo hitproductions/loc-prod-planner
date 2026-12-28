@@ -215,7 +215,14 @@ function calendarYear() {
   let lift = 0;                                                  // room for the director above the bars
   const topOf = x => lift + (BP.fit ? 6 : 7) + x.lane * (BP.fit ? 24 : 38);
   const at = x => `left:${pc(x.a)};width:${pc(x.z - x.a)};top:${topOf(x)}px`;
-  let months = '', days = '', said = false;
+  const clip = (from, to) => {
+    const a = col(bpMon(bpT(from))), z = col(bpMon(bpT(to))) + 1;
+    return z <= 0 || a >= BP_WEEKS ? null : { a: Math.max(0, a), z: Math.min(BP_WEEKS, z) };
+  };
+  const off = BOOT.timeoff || [], hols = off.filter(t => t.type === 'Holiday').map(t => ({ t, ...clip(t.from, t.to) })).filter(x => x.z);
+  // Any week with a holiday in it is shaded top to bottom, behind the bars (2026-12-28).
+  const holOf = i => hols.filter(x => x.a <= i && i < x.z).map(x => x.t.note || 'Holiday');
+  let months = '', days = '', shade = '', said = false;
   for (let i = 0; i < BP_WEEKS;) {
     const d = new Date(w0 + i * 7 * BP_DAY); let j = i;
     while (j < BP_WEEKS && new Date(w0 + j * 7 * BP_DAY).getUTCMonth() === d.getUTCMonth()) j++;
@@ -225,29 +232,30 @@ function calendarYear() {
     i = j;
   }
   for (let i = 0; i < BP_WEEKS; i++) {
-    const a = w0 + i * 7 * BP_DAY;
-    days += `<div class="d${a === nowW ? ' now' : ''}" style="left:${pc(i)};width:${pc(1)}">${new Date(a).getUTCDate()}\u2013${new Date(a + 6 * BP_DAY).getUTCDate()}</div>`;
+    const a = w0 + i * 7 * BP_DAY, hol = holOf(i);
+    if (hol.length) shade += `<div class="bp-hw" style="left:${pc(i)};width:${pc(1)}"></div>`;
+    days += `<div class="d${a === nowW ? ' now' : ''}${hol.length ? ' hol' : ''}"${hol.length ? ` title="${esc(hol.join(', '))}"` : ''} style="left:${pc(i)};width:${pc(1)}">${new Date(a).getUTCDate()}\u2013${new Date(a + 6 * BP_DAY).getUTCDate()}</div>`;
   }
-  const now = nowW >= w0 && nowW < end ? `<div class="bp-now" style="left:${pc(col(nowW))};width:${pc(1)}"></div>` : '';
-  const clip = (from, to) => {
-    const a = col(bpMon(bpT(from))), z = col(bpMon(bpT(to))) + 1;
-    return z <= 0 || a >= BP_WEEKS ? null : { a: Math.max(0, a), z: Math.min(BP_WEEKS, z) };
-  };
+  const now = shade + (nowW >= w0 && nowW < end ? `<div class="bp-now" style="left:${pc(col(nowW))};width:${pc(1)}"></div>` : '');
   // Words that may not fit: the first one that does is kept (fitWords).
   const words = list => `data-w="${esc(JSON.stringify(list.filter(Boolean)))}"`;
 
-  const strip = (label, list, cls) => {
-    const items = list.map(t => ({ t, ...clip(t.from, t.to) })).filter(x => x.z);
-    if (!items.length) return '';
-    const n = lanes(items);
-    return `<div class="bp-row thin"><div class="pin"><small>${label}</small></div><div class="trk" style="height:${n * 22 + 4}px">${now}` +
-      items.map(x => {
-        const when = bpRange(x.t.from, x.t.to), name = x.t.who || x.t.note || 'Holiday';
-        return `<div class="bp-off ${cls}" style="left:${pc(x.a)};width:${pc(x.z - x.a)};top:${2 + x.lane * 22}px" ` +
-          `title="${esc(name + ', ' + when + (x.t.who && x.t.note ? ', ' + x.t.note : ''))}"><span ${words([`${name} ${when}`, name])}>${esc(name)}</span></div>`;
-      }).join('') + '</div></div>';
-  };
-  const off = BOOT.timeoff || [];
+  const leave = off.filter(t => t.type !== 'Holiday').map(t => ({ t, ...clip(t.from, t.to) })).filter(x => x.z);
+  const leaveLanes = lanes(leave);
+  const leaveRow = !leave.length ? '' : `<div class="bp-row thin"><div class="pin"><small>Leave</small></div><div class="trk" style="height:${leaveLanes * 22 + 4}px">${now}` +
+    leave.map(x => {
+      const when = bpRange(x.t.from, x.t.to), name = x.t.who;
+      return `<div class="bp-off lv" style="left:${pc(x.a)};width:${pc(x.z - x.a)};top:${2 + x.lane * 22}px" ` +
+        `title="${esc(name + ', ' + when + (x.t.note ? ', ' + x.t.note : ''))}"><span ${words([`${name} ${when}`, name])}>${esc(name)}</span></div>`;
+    }).join('') + '</div></div>';
+  // A holiday's name wraps inside its week, so it can be read without hovering. A grid, because
+  // how tall a wrapped name is cannot be known here. Whole year on one screen: one line, if it fits.
+  const holRow = !hols.length ? '' : `<div class="bp-row thin"><div class="pin"><small>Holidays</small></div><div class="trk">${now}<div class="bp-hols">` +
+    hols.map(x => {
+      const when = bpRange(x.t.from, x.t.to), name = x.t.note || 'Holiday';
+      return `<div class="bp-off hol" style="grid-column:${x.a + 1} / span ${x.z - x.a}" title="${esc(name + ', ' + when)}">` +
+        (BP.fit ? `<span ${words([name])}>${esc(name)}</span>` : esc(name)) + '</div>';
+    }).join('') + '</div></div></div>';
 
   const rows = BOOT.projects.filter(p => p.status !== 'Cancelled').sort(byDue).map(p => {
     const items = bpPhases(p).map(x => ({ ...x, ...clip(x.from, x.to) })).filter(x => x.z);
@@ -281,7 +289,7 @@ function calendarYear() {
 
   return `<div class="bp-yr${BP.fit ? ' fit' : ''}" style="--n:${BP_WEEKS}" tabindex="0" role="region" aria-label="Project timelines by week"><div class="in">` +
     `<div class="bp-hd"><div class="pin">Project</div><div class="trk">${months}${days}</div></div>` +
-    strip('Leave', off.filter(t => t.type !== 'Holiday'), 'lv') + strip('Holidays', off.filter(t => t.type === 'Holiday'), 'hol') +
+    leaveRow + holRow +
     (rows || '<div class="bp-none">No projects in these weeks</div>') + '</div></div>';
 }
 

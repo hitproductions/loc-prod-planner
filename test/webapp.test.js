@@ -2684,6 +2684,25 @@ section('Read-only instance: the refusal is on the server, not in the page');
   ok('no plain browser pop-ups are left', !/\b(alert|confirm)\(/.test(code));
   ok('a project and a history entry open from a real button', (code.match(/class="rowopen"/g) || []).length === 2);
 
+  // Weeks with a holiday are shaded down every row of the calendar (2026-12-28).
+  const calendar = (timeoff, set) => {
+    const app = text('app.js'), line = re => app.match(re)[0];
+    const esc = app.slice(app.indexOf('const esc ='), app.indexOf('\n', app.indexOf('[c]', app.indexOf('const esc ='))));
+    return new Function('BOOT', 'set', `const READONLY = false, document = { addEventListener() {} }; ${esc} ${line(/const MONTHS = .*/)}\n${text('pages.js')}\nObject.assign(BP, set); return calendarYear();`)(
+      { today: '2027-03-15', today_week: '2027-03-15', timeoff, projects: ['One', 'Two'].map(title => ({ title, client: 'Netflix', status: '', director: '', needs: [], rows: [],
+        deadline: '2027-04-10', submissions: [{ name: 'Dubbing', date: '2027-04-10' }], dates: { dub: { from: '2027-03-15', to: '2027-04-04' } } })) }, set || {});
+  };
+  const count = (h, re) => (h.match(re) || []).length, hol = (from, to, note) => ({ type: 'Holiday', who: '', from, to, note });
+  const spring = calendar([hol('2027-03-22', '2027-03-28', 'Holy Week'), hol('2027-04-09', '2027-04-09', 'Araw ng Kagitingan'), hol('2027-04-10', '2027-04-10', 'A "studio" <day>')]);
+  ok('a holiday week is shaded in every project and in the Holidays row, once each', count(spring, /class="bp-hw"/g) === 2 * 3, String(count(spring, /class="bp-hw"/g)));
+  ok('its dates are marked at the top, with the names', count(spring, /class="d hol"/g) === 2 && /class="d hol" title="Araw ng Kagitingan, A &quot;studio&quot; &lt;day&gt;"/.test(spring));
+  ok('the shading comes before the bars, so it stays behind them', spring.split('data-row=').slice(1).every(r => r.indexOf('bp-hw') < r.indexOf('bp-bk') && r.indexOf('bp-bk') > 0));
+  ok('a holiday that runs over a weekend shades both weeks', count(calendar([hol('2027-03-28', '2027-03-29', 'Long')]), /class="d hol"/g) === 2);
+  const lv = calendar([{ type: 'Leave', who: 'John', from: '2027-03-22', to: '2027-03-24', note: '' }]);
+  ok('leave shades nothing and is still listed', !/bp-hw|class="d hol"/.test(lv) && /bp-off lv/.test(lv));
+  ok('no holidays, or none in these weeks, leaves the calendar as it was', [[], [hol('2029-01-01', '2029-01-01', 'Far')]].every(t => !/bp-hw|bp-hols|d hol/.test(calendar(t))));
+  ok('on one screen the names keep to one line', /class="bp-off hol"[^>]*><span data-w=/.test(calendar([hol('2027-03-22', '2027-03-28', 'Holy Week')], { fit: true })));
+
   const css = text('app.css'), token = n => css.match(new RegExp('--' + n + ':(#[0-9A-Fa-f]{6})'))[1];
   const lum = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);

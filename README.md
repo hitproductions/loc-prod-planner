@@ -161,7 +161,8 @@ A project is added **once**, on the Overview Calendar, and is on every page from
   submission dates, in order of the last one. **1 Year** shows the weeks (the arrows go earlier and
   later, **Fit whole year** puts it all on one screen); **Monthly** lists what is due that month.
   The director stands at the start of the timeline and the engineers on their phases. Planners
-  also keep leave and holidays here.
+  also keep leave and holidays here. A week with a holiday in it is shaded down through every
+  project.
 - **Technical Team**: the planner as it was. A new project waits at the top under **Needs
   engineers** and nothing is booked until someone picks names (or leaves Auto) and presses
   **Assign**. A re-plan never books a project that is still waiting.

@@ -1182,6 +1182,13 @@ body:has(.pg) main{padding-bottom:0}
 .bp-off{position:absolute; height:20px; font-size:11px; padding:1px 5px; background:#DEDDD9; border-right:1px solid #fff}
 .bp-off span{display:block; white-space:nowrap; overflow:hidden}
 .bp-off.hol{background:#BDBDBA; font-weight:700}
+/* weeks with a holiday, shaded top to bottom behind the bars (2026-12-28) */
+.bp-hw{position:absolute; top:0; bottom:0; background:rgba(0,0,0,.11); pointer-events:none}
+.bp-hd .d.hol:not(.now){background:#fff; color:#000; font-weight:700}
+.bp-yr.fit .bp-hd .d.hol{color:transparent}
+.bp-hols{display:grid; grid-template-columns:repeat(var(--n),minmax(0,1fr)); grid-auto-flow:row dense; gap:2px 0; padding:2px 0; align-content:start}
+.bp-hols .bp-off{position:relative; height:auto; min-height:20px; padding:2px 3px; line-height:1.25; overflow-wrap:anywhere; hyphens:auto}
+.bp-yr.fit .bp-hols .bp-off{height:20px; padding:2px 1px; overflow:hidden}
 .bp-flash,.bp-flash > td{animation:bpfl 2.6s ease-out}
 @keyframes bpfl{0%,45%{box-shadow:inset 0 2px 0 var(--red), inset 0 -2px 0 var(--red)}100%{box-shadow:inset 0 2px 0 transparent, inset 0 -2px 0 transparent}}
 @media (prefers-reduced-motion:reduce){.bp-flash,.bp-flash > td{animation:none}}
