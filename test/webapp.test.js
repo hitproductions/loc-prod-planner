@@ -2635,38 +2635,45 @@ section('Read-only instance: the refusal is on the server, not in the page');
   fx._reset();
 }
 
-// ---------------------------------------------------------------- cancelling from the calendar, 2026-12-28
-// The real function out of pages.js, with the page around it stood in for.
+// ---------------------------------------------------------------- deleting from the calendar, 2026-12-28
+// The real functions out of pages.js, with the page around them stood in for.
 {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'webapp', 'public', 'pages.js'), 'utf8');
-  const cut = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
-  const press = async ({ yes = true, typed = false, reply }) => {
+  const text = f => require('fs').readFileSync(require('path').join(__dirname, '..', 'webapp', 'public', f), 'utf8');
+  const src = text('pages.js'), cut = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
+  const press = async ({ yes = true, typed = false, bin = false, reply }) => {
     const log = { posts: [], closed: 0, errors: null };
-    const btn = () => ({ disabled: false, textContent: 'Cancel project' }), b = btn(), all = [btn(), btn(), b];
-    const d = { typed: () => typed, querySelectorAll: () => all, querySelector: () => b, close: () => { log.closed++; } };
-    await new Function('ask', 'post', 'took', 'paint', 'toast', 'showErrors', 'goTo', 'd',
-      cut('const askCancel', 'function took(') + cut('async function cancelFromPanel', '// ---- leave and holidays') + "return cancelFromPanel(d, 'Harbor');")(
+    const all = [{ disabled: false }, { disabled: false }, { disabled: false }];
+    const d = bin ? undefined : { typed: () => typed, querySelectorAll: () => all, close: () => { log.closed++; } };
+    await new Function('ask', 'post', 'took', 'paint', 'toast', 'showErrors', 'oops', 'errorList', 'd',
+      cut('const askDelete', 'function took(') + cut('async function deleteProject', '// ---- leave and holidays') + "return deleteProject('Harbor', d);")(
       async (q, lines, ...rest) => { log.asked = { q, lines, rest }; return yes; },
       async (path, body) => { log.posts.push([path, body]); return reply(); },
-      () => {}, () => {}, x => { log.toast = x; }, (root, r) => { log.errors = r; }, () => {}, d);
+      () => { log.took = true; }, () => {}, x => { log.toast = x; }, (root, r) => { log.errors = r; }, x => { log.oops = x; }, r => [r.error], d);
     return { ...log, stuck: all.some(x => x.disabled) };
   };
-  const good = () => ({ ok: true });
-  const no = await press({ yes: false, reply: good });
-  ok('cancelling from the calendar asks first, with the keyboard on Keep project', /^Cancel Harbor\?$/.test(no.asked.q) &&
-     no.asked.rest.join() === 'Cancel project,Keep project,true', JSON.stringify(no.asked));
-  ok('and saying no changes nothing', no.posts.length === 0 && no.closed === 0);
-  const yes = await press({ reply: good });
-  ok('saying yes uses the same cancel as Technical Team', JSON.stringify(yes.posts) === '[["/api/set-status",{"title":"Harbor","status":"Cancelled"}]]' &&
-     yes.closed === 1 && /cancelled/.test(yes.toast), JSON.stringify(yes));
-  ok('it warns when something typed would be lost, and only then',
-     (await press({ typed: true, reply: good })).asked.lines.some(x => /not saved/.test(x)) && !yes.asked.lines.some(x => /not saved/.test(x)));
-  for (const [what, reply] of [['a refusal', () => ({ ok: false, error: 'No.' })], ['a lost connection', () => { throw new Error('net'); }]]) {
-    const r = await press({ reply });
-    ok(`${what} is said in the form, which stays open and usable`, r.closed === 0 && r.errors && !!r.errors.error && !r.stuck, JSON.stringify(r));
+  const good = () => ({ ok: true }), unsaved = r => r.asked.lines.some(x => /not saved/.test(x));
+  for (const bin of [false, true]) {
+    const from = bin ? 'the bin' : 'the panel';
+    const no = await press({ bin, yes: false, reply: good }), yes = await press({ bin, reply: good });
+    ok(`deleting from ${from} asks first, with the keyboard on Keep project`, no.asked.q === 'Delete Harbor?' && no.asked.rest.join() === 'Delete,Keep project,true', JSON.stringify(no.asked));
+    ok('and says the project can be brought back', no.asked.lines.some(x => /stays in the sheet/.test(x) && /bring it back/.test(x)));
+    ok('and saying no changes nothing', no.posts.length === 0 && !no.closed && !no.took);
+    ok('saying yes marks it Cancelled, as Technical Team does', JSON.stringify(yes.posts) === '[["/api/set-status",{"title":"Harbor","status":"Cancelled"}]]' &&
+       yes.took && yes.closed === (bin ? 0 : 1) && /deleted/.test(yes.toast), JSON.stringify(yes));
+    for (const [what, reply] of [['a refusal', () => ({ ok: false, error: 'No.' })], ['a lost connection', () => { throw new Error('net'); }]]) {
+      const r = await press({ bin, reply });
+      ok(`${what} is said, and nothing is left stuck`, !r.took && !r.closed && !r.stuck && (bin ? !!r.oops : !!r.errors.error), JSON.stringify(r));
+    }
   }
-  ok('only a project that is still running offers it, and the way out then says Close', /p && !p\.status \? '<button[^']*id="c_cancel">Cancel project</.test(src) &&
-     /data-close>\$\{far \? 'Close' : 'Cancel'\}</.test(src));
+  ok('it warns when something typed would be lost, and only then', unsaved(await press({ typed: true, reply: good })) && !unsaved(await press({ reply: good })));
+
+  const bin = (READONLY, p) => new Function('READONLY', 'esc', 'p', cut('const bpBin', 'const DAY_NAMES') + 'return bpBin(p);')(READONLY, x => x, p);
+  ok('a planner gets a named bin on a project still running', /data-del="Harbor".*aria-label="Delete Harbor"/.test(bin(false, { title: 'Harbor', status: '' })));
+  ok('a completed project has none', bin(false, { title: 'Harbor', status: 'Complete' }) === '');
+  ok('the read-only site has none', bin(true, { title: 'Harbor', status: '' }) === '');
+  ok('nor does a phone, where a thumb would hit it by mistake', /@media \(max-width:700px\)\{\.bp-bin\{display:none\}\}/.test(text('app.css')));
+  ok('only a project still running has Delete in its panel', /p && !p\.status \? '<button[^']*id="c_delete">Delete</.test(src));
+  ok('no page still calls it cancelling', !/Cancel project|>cancelled</.test(src + text('app.js')));
 }
 
 // ---------------------------------------------------------------- the audit, 2026-12-24

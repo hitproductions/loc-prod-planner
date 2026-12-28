@@ -272,7 +272,7 @@ function describe(path, r) {
     return r.series ? `${r.title} put in the series ${r.series}` : `${r.title} taken out of its series`;
   }
   if (path === '/api/set-status') {
-    return r.status ? `${r.title} marked ${r.status.toLowerCase()}`
+    return r.status === 'Cancelled' ? `${r.title} deleted` : r.status ? `${r.title} marked ${r.status.toLowerCase()}`
                     : `${r.title} reopened`;
   }
   if (path === '/api/replan-apply') {

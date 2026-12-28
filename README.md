@@ -291,11 +291,12 @@ The **Lock** button on each Projects row. A locked project is left completely al
 by a re-plan — use it once you've told people their dates. Locked rows carry a black
 line down their left edge, so you can see at a glance what is settled.
 
-### Cancelling
+### Deleting
 
-Click the project on the **Overview Calendar**, or open it in **Technical Team → Projects**,
-then press **Cancel project**. It comes off the schedule but the row stays,
-marked cancelled, and its history is kept.
+Press the **bin** beside its name on the **Overview Calendar**. Or click the project there, or in
+**Technical Team → Projects**, and press **Delete**. It comes off the schedule and every page, but
+the row stays in the sheet, marked Cancelled, and its history is kept. **Show closed → Reinstate**
+brings it back, without its engineers. On a phone there is no bin: open the project.
 
 ---
 

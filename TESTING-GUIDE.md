@@ -60,7 +60,7 @@ it, and only it — nothing already on the board moves.
 **Lock** on any row freezes that project: re-plan won't move it, though you can still drag
 its weeks. Press again to unlock.
 
-**Show closed** brings back completed and cancelled projects.
+**Show closed** brings back completed and deleted projects.
 
 Click a row to edit it.
 
@@ -93,12 +93,12 @@ flagged before it saves.
 
 ---
 
-## Finishing vs cancelling
+## Finishing vs deleting
 
 **Mark complete** — it happened. Leaves the list, but **its weeks stay on the schedule**,
 because who did the work is the record. This is what feeds the monthly report.
 
-**Cancel project** — it isn't happening. **Its weeks go back to the engineers.**
+**Delete** — it isn't happening. **Its weeks go back to the engineers.**
 
 Both leave the list; **Show closed** brings them back; either can be undone.
 
@@ -122,7 +122,7 @@ before promising a deadline.
 
 ## History and undo
 
-Every change, newest first. **The most recent can be undone** — a cancel, a lock, a
+Every change, newest first. **The most recent can be undone** — a delete, a lock, a
 completion, a rename, a dragged week — and it restores the project's details too.
 
 Only the most recent: undoing an older one would clash with what came after.
@@ -163,13 +163,13 @@ rarely need to open it, but it is there, and nothing is hidden from you.
   who does Music, Specials or Atmos. The app reads this and never edits it. Changing who
   is eligible for what happens here.
 - **Checking history** — a `History` tab logs every change with a timestamp: what was
-  moved, cancelled, re-planned, and by which action.
+  moved, deleted, re-planned, and by which action.
 - **Reading the raw rows** — `Projects` is one row per project, `Bookings` one row per
   engineer-week.
 
 **Worth knowing:**
 
-- Cancelled bookings are **marked**, not deleted. Nothing is thrown away, so the record
+- A deleted project and its bookings are only **marked**. Nothing is thrown away, so the record
   of what was planned survives.
 - The app holds the sheet in memory for speed. Edit the sheet directly and the app won't
   see it until somebody presses **Refresh**.

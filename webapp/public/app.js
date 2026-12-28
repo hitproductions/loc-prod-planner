@@ -696,7 +696,7 @@ function renderProjects() {
     // Visible in the list, not only inside the form. A locked project is one re-plan
     // will refuse to move, and having to open each project in turn to find that out is
     // how the Locked column came to be ignored.
-    if (p.status === 'Cancelled') flags += '<span class="chip red">cancelled</span>';
+    if (p.status === 'Cancelled') flags += '<span class="chip red">deleted</span>';
 
     if (p.music) flags += '<span class="chip">music</span>';
     if (p.special) flags += '<span class="chip">special</span>';
@@ -947,7 +947,7 @@ let HF = { q: '', kind: '' };
 let HP = 0; const HPAGE = 25;
 const KIND = {
   'save-project': 'Saved a project', 'reassign': 'Moved a week', 'undo': 'Undid a move',
-  'set-status': 'Completed, cancelled or reopened', 'set-lock': 'Locked or unlocked', 'set-series': 'Series set',
+  'set-status': 'Completed, deleted or reopened', 'set-lock': 'Locked or unlocked', 'set-series': 'Series set',
   'save-overview': 'Overview Calendar', 'assign': 'Assigned engineers', 'set-creative': 'Creative team',
   'set-deliverable': 'Deliverable', 'set-timeoff': 'Leave and holidays',
   'replan-apply': 'Re-plan applied', 'rollback': 'Rolled back', 'clear-ghosts': 'Cleared ghosts',
@@ -1935,7 +1935,7 @@ function openForm(title) {
       ${p ? `<button class="btn" id="f_lock">${p.locked
         ? 'Unlock' : 'Lock'}</button>` : ''}
       ${p && p.status !== 'Complete' ? `<button class="btn" id="f_cancel">${
-        p.status === 'Cancelled' ? 'Reinstate' : 'Cancel project'}</button>` : ''}
+        p.status === 'Cancelled' ? 'Reinstate' : 'Delete'}</button>` : ''}
       <button class="btn" id="f_close">Close</button>
       <span class="formnote" id="f_note"></span>
     </div>
@@ -1952,10 +1952,10 @@ function openForm(title) {
   FORM_WAS = formState();
   if ($('f_cancel')) $('f_cancel').addEventListener('click', async () => {
     const to = p.status === 'Cancelled' ? '' : 'Cancelled';
-    // Cancelling frees the weeks, so it is the one status change that alters the
+    // Deleting frees the weeks, so it is the one status change that alters the
     // schedule. Say so before doing it.
     if (!(to
-      ? await askCancel(p.title)
+      ? await askDelete(p.title, formState() !== FORM_WAS)
       : await ask(`Reinstate ${p.title}?`, ['It has no schedule any more. Use Save & re-plot, or a re-plan, to give it one.'], 'Reinstate'))) return;
     const r = await post('/api/set-status', { title: p.title, status: to });
     if (!r.ok) { $('f_out').innerHTML = `<div class="msg">${esc(r.error)}</div>`; return; }

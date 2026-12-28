@@ -15,6 +15,9 @@ const bpDm = iso => { const d = new Date(bpT(iso)); return d.getUTCDate() + ' ' 
 const bpRange = (a, b) => a === b ? bpDm(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}\u2013${bpDm(b)}` : `${bpDm(a)} \u2013 ${bpDm(b)}`;
 const BP_X = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6"/></svg>';
 const bpArrow = d => `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="${d < 0 ? 'M8 1L3 6l5 5' : 'M4 1l5 5-5 5'}" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>`;
+// The bin beside a project's name on the calendar: only a planner, and only a project still running.
+const bpBin = p => READONLY || p.status ? '' : `<button type="button" class="bp-bin noprint" data-del="${esc(p.title)}" title="Delete" aria-label="Delete ${esc(p.title)}">` +
+  '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M3.5 4l.7 10h7.6l.7-10M6.5 6.5v5M9.5 6.5v5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -138,10 +141,13 @@ function ask(question, lines, yes, no, careful) {
     d.querySelector(careful ? '[value=no]' : '[value=yes]').focus();
   });
 }
-// Cancelling is offered in two places, and says the same thing in both.
-const askCancel = (title, more) => ask(`Cancel ${title}?`,
-  ['Its weeks go back to the engineers holding them and it drops out of the list. The project row stays.', ...(more || [])],
-  'Cancel project', 'Keep project', true);
+// Deleting is offered in three places, and says the same thing in all of them. No row is ever
+// removed: the project is marked Cancelled in the sheet, and can be brought back.
+const askDelete = (title, typed) => ask(`Delete ${title}?`,
+  [...(typed ? ['What you changed in this form is not saved.'] : []),
+    'Its weeks go back to the engineers holding them and it leaves every page.',
+    'It stays in the sheet, marked Cancelled. To bring it back: Technical Team, Projects, Show closed. Its engineers are then assigned again.'],
+  'Delete', 'Keep project', true);
 function took(r) {
   if (r.boot) BOOT = r.boot;
   if (r.schedule) SCHED = r.schedule;
@@ -286,7 +292,7 @@ function calendarYear() {
     const sub = [p.client, p.category].filter(Boolean).join(' \u00b7 ');
     const pin = `<b>${esc(p.title)}</b><small>${esc(sub)}</small>${p.prod_status ? `<small>${esc(p.prod_status)}</small>` : ''}`;
     return `<div class="bp-row${p.status ? ' done' : ''}" data-row="${esc(p.title)}">` +
-      (READONLY ? `<div class="pin">${pin}</div>` : `<button type="button" class="pin" data-edit="${esc(p.title)}">${pin}</button>`) +
+      (READONLY ? `<div class="pin">${pin}</div>` : `<div class="pin ed"><button type="button" class="pe" data-edit="${esc(p.title)}">${pin}</button>${bpBin(p)}</div>`) +
       `<div class="trk" style="min-height:${lift + n * (BP.fit ? 24 : 38) + 10}px">${now}${lead}${bars}</div></div>`;
   }).join('');
 
@@ -331,7 +337,7 @@ function calendarMonth() {
       }
       const when = iso => { const left = Math.round((bpT(iso) - today) / BP_DAY); return p.status === 'Complete' ? 'complete' : left < 0 ? `${-left} day${left === -1 ? '' : 's'} ago` : left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`; };
       return `<tr data-row="${esc(p.title)}"><td class="due">${bpSubs(p).filter(s => s.date.startsWith(key)).map(s => `<div class="sb">${bpDm(s.date)}${s.name ? `<b>${esc(s.name)}</b>` : ''}<small>${DAY_NAMES[(new Date(bpT(s.date)).getUTCDay() + 6) % 7]}, ${when(s.date)}</small></div>`).join('')}</td>` +
-        `<td>${READONLY ? `<b>${esc(p.title)}</b>` : `<button type="button" class="bp-link" data-edit="${esc(p.title)}">${esc(p.title)}</button>`}<br><small>${esc([p.client, p.category].filter(Boolean).join(' \u00b7 '))}</small></td>` +
+        `<td><div class="bp-nm"><div>${READONLY ? `<b>${esc(p.title)}</b>` : `<button type="button" class="bp-link" data-edit="${esc(p.title)}">${esc(p.title)}</button>`}<br><small>${esc([p.client, p.category].filter(Boolean).join(' \u00b7 '))}</small></div>${bpBin(p)}</div></td>` +
         `<td>${esc(p.director) || dash}</td><td>${cell('pre')}</td><td>${cell('dub')}</td><td>${cell('edit')}</td><td>${cell('mix')}</td><td>${mini}</td></tr>`;
     }).join('') + '</tbody></table></div>';
 }
@@ -346,6 +352,7 @@ function wireCalendar() {
   });
   on('[data-month]', b => { const [y, m] = bpMonth(), d = new Date(Date.UTC(y, m + +b.dataset.month, 1)); BP.month = [d.getUTCFullYear(), d.getUTCMonth()]; paint(); });
   on('[data-edit]', b => projectForm(b.dataset.edit));
+  on('[data-del]', b => deleteProject(b.dataset.del));
   on('[data-assign]', b => { BP.hot = b.dataset.assign; BP.allQueue = true; PV = 'week'; goTo('schedule'); });
   if ($('calAdd')) $('calAdd').addEventListener('click', () => projectForm(null));
   if ($('calOff')) $('calOff').addEventListener('click', timeOffForm);
@@ -373,7 +380,7 @@ function bpFlash() {
 
 // ---- the side panel every form on these pages opens in
 // `find` names its boxes for showErrors. Typed work is never dropped without asking.
-// `far` is a button kept away from the others; beside one, the way out says Close.
+// `far` is a button kept away from the others.
 function panel(title, body, foot, onSubmit, find, far) {
   closeCal();
   document.querySelectorAll('dialog.bp-dr').forEach(d => d.remove());
@@ -381,7 +388,7 @@ function panel(title, body, foot, onSubmit, find, far) {
   d.className = 'bp-dr';
   d.setAttribute('aria-label', title);
   d.innerHTML = `<form method="dialog" novalidate><header><h2>${esc(title)}</h2><button type="button" class="bp-x" data-close aria-label="Close">${BP_X}</button></header>` +
-    `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>${far ? 'Close' : 'Cancel'}</button>${far || ''}</footer></form>`;
+    `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>Cancel</button>${far || ''}</footer></form>`;
   document.body.appendChild(d);
   const state = () => JSON.stringify([...d.querySelectorAll('.bd input,.bd select')].map(x => x.value));
   let was = '';
@@ -480,8 +487,8 @@ function projectForm(title) {
     // A row left blank is not sent, so the server's count skips it.
     if (k === 'sub') { const row = (sent[i] || d.querySelector('.sr')); return row && row.querySelectorAll('input')[part === 'date' ? 1 : 0]; }
     return $('c_' + k);
-  }, p && !p.status ? '<button type="button" class="btn danger far" id="c_cancel">Cancel project</button>' : '');
-  if ($('c_cancel')) $('c_cancel').addEventListener('click', () => cancelFromPanel(d, p.title));
+  }, p && !p.status ? '<button type="button" class="btn danger far" id="c_delete">Delete</button>' : '');
+  if ($('c_delete')) $('c_delete').addEventListener('click', () => deleteProject(p.title, d));
   const lone = () => d.querySelector('#c_rows').classList.toggle('one', d.querySelectorAll('.sr').length === 1);
   d.querySelector('#c_more').addEventListener('click', () => { $('c_rows').insertAdjacentHTML('beforeend', subRow({ name: '', date: '' })); const el = $('c_rows').lastElementChild; wireBoxes(el); lone(); el.querySelector('input').focus(); });
   d.querySelector('#c_rows').addEventListener('click', e => { const x = e.target.closest('.bp-x'); if (x) { x.closest('.sr').remove(); lone(); } });
@@ -489,20 +496,22 @@ function projectForm(title) {
   d.querySelector('#c_title').focus();
 }
 
-// The same cancel as the project form on Technical Team, for whoever looks for it here first.
-async function cancelFromPanel(d, title) {
-  const more = ['To bring it back: Technical Team, Projects, Show closed. Its engineers are then assigned again.'];
-  if (d.typed()) more.unshift('What you changed in this form is not saved.');
-  if (!await askCancel(title, more)) return;
-  const btns = [...d.querySelectorAll('footer .btn')], b = d.querySelector('#c_cancel');
+// The same delete as the project form on Technical Team: from the edit panel (`d`), or from the
+// bin beside a project's name.
+async function deleteProject(title, d) {
+  if (!await askDelete(title, d && d.typed())) return;
+  const btns = d ? [...d.querySelectorAll('footer .btn')] : [];
   btns.forEach(x => { x.disabled = true; });
-  b.textContent = 'Cancelling\u2026';
   let r;
   try { r = await post('/api/set-status', { title, status: 'Cancelled' }); }
   catch (x) { r = { ok: false, error: 'That did not save. Check the connection and try again.' }; }
-  if (!r.ok) { btns.forEach(x => { x.disabled = false; }); b.textContent = 'Cancel project'; showErrors(d, r, () => null); return; }
-  took(r); paint(); d.close();
-  toast(`${title} is cancelled.`, [['Show closed projects', () => { SHOW_DONE = true; goTo('projects'); }]]);
+  if (!r.ok) {
+    btns.forEach(x => { x.disabled = false; });
+    if (d) showErrors(d, r, () => null); else oops(errorList(r).join(' '));
+    return;
+  }
+  took(r); paint(); if (d) d.close();
+  toast(`${title} is deleted.`, [['Show closed projects', () => { SHOW_DONE = true; goTo('projects'); }]]);
 }
 
 // ---- leave and holidays

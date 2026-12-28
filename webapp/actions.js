@@ -337,7 +337,7 @@ function setStatus(book, payload) {
   const project = book.projects.find(x => x.project_title === title);
   if (!project) return { ok: false, error: `No project called "${title}".` };
   if ((project.status || '') === status) {
-    return { ok: false, error: `${title} is already ${status || 'active'}.` };
+    return { ok: false, error: `${title} is already ${status === 'Cancelled' ? 'deleted' : status || 'active'}.` };
   }
 
   // Dated when it is marked, not when the last booking ended: the report is about
