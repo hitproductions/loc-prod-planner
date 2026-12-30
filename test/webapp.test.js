@@ -2355,6 +2355,122 @@ section('The Access tab: planners edit, engineers view, nobody else (Tara, 2026-
   delete require.cache[require.resolve('../webapp/server.js')];
 }
 
+section('Page by page: who sees and changes what (Rudolf, 2026-12-29)');
+{
+  const AC = require('../webapp/access.js');
+  // The tab as it is typed, read the way the sheet source reads it.
+  const { mapper } = require('../webapp/sources/sheets.js');
+  const read = vals => AC.readAccess(vals.slice(1), mapper(vals[0]));
+  const HEAD = ['email', 'role', 'Overview Calendar', 'Technical Team', 'Creative Leads', 'Weekly Due Dates'];
+  const at = n => n + '@hitproductions.net';
+  const tab = read([HEAD, [at('owner')], [at('head')], [at('coordinator'), '', 'edit', 'edit', 'view', 'edit'],
+    [at('manager'), 'view', 'edit', 'view', 'edit', 'edit'], [at('permalance'), 'view', 'view', 'no', 'edit', 'edit'],
+    [at('team'), 'view', 'view', 'no', 'no', 'view'], [at('looker'), 'view'], [at('nobody'), 'view', 'no', 'no', 'no', 'no']]);
+  const E = 'edit', V = 'view', N = 'no';
+  const WANT = { owner: [E, E, E, E], head: [E, E, E, E], coordinator: [E, E, V, E], manager: [E, V, E, E], permalance: [V, N, E, E],
+    engineer: [V, V, N, V], team: [V, N, N, V], looker: [V, V, V, V], stranger: [N, N, N, N], nobody: [N, N, N, N] };
+  const book = { engineers: [{ name: 'X', email: ' Engineer@HitProductions.net ' }], ...tab };
+  const same = (p, w) => AC.PAGES.every((k, i) => p[k] === w[i]);
+  Object.keys(WANT).forEach(who => ok(`${who}: ${WANT[who].join(', ')}`, same(AC.pagesFor(book, at(who)), WANT[who]), JSON.stringify(AC.pagesFor(book, at(who)))));
+
+  const one = (...row) => AC.pagesFor({ engineers: [], ...read([HEAD, [at('a'), ...row]]) }, at('a'));
+  ok('a typo never lets someone change a page', same(one('', 'Edit ', 'edti', 'yes', 'editor'), [E, V, V, V]));
+  ok('a blank page takes the role, and with no role is hidden', same(one('view', 'edit'), [E, V, V, V]) && same(one('', 'edit'), [E, N, N, N]));
+  ok('none, hide and a dash hide a page', same(one('edit', 'None', 'hide', '-', '\u2013'), [N, N, N, N]));
+  const old = read([['email', 'role'], [at('a')], [at('b'), 'view'], [at('c'), 'edit']]), oldBook = { engineers: book.engineers, ...old };
+  ok('a tab with no page columns means what it did', same(AC.pagesFor(oldBook, at('a')), [E, E, E, E]) && same(AC.pagesFor(oldBook, at('c')), [E, E, E, E]) &&
+     same(AC.pagesFor(oldBook, at('b')), [V, V, V, V]) && same(AC.pagesFor(oldBook, at('z')), [N, N, N, N]));
+  const group = { engineers: book.engineers, ...read([HEAD, ['Engineers', '', 'view', 'view', 'view', 'no']]) };
+  ok('a row for engineers changes all of them at once', same(AC.pagesFor(group, at('engineer')), [V, V, V, N]));
+  ok('and an engineer with a row of their own gets that instead', same(AC.pagesFor({ ...group, pages: { ...group.pages, [at('engineer')]: AC.all('edit') } }, at('engineer')), [E, E, E, E]));
+  ok('no Access tab: the whole planner, but for engineers', same(AC.pagesFor({ engineers: book.engineers, access: null }, at('z')), [E, E, E, E]) &&
+     same(AC.pagesFor({ engineers: book.engineers, access: null }, at('engineer')), [V, V, N, V]));
+
+  // The same people against the running server.
+  const G = require('../webapp/google.js');
+  const env = { PLANNER_GOOGLE_CLIENT_ID: 'cid.apps.googleusercontent.com', PLANNER_GOOGLE_CLIENT_SECRET: 'shh-secret', PLANNER_GOOGLE_DOMAIN: 'hitproductions.net' };
+  const saved = {}; Object.keys(env).concat('PLANNER_PASSWORD', 'PLANNER_SSO_SECRET', 'PLANNER_GOOGLE_ALLOW')
+    .forEach(k => { saved[k] = process.env[k]; delete process.env[k]; });
+  Object.assign(process.env, env);
+  fixture._reset();
+  delete require.cache[require.resolve('../webapp/server.js')];
+  const app = require('../webapp/server.js');
+  await new Promise(r => app.server.listen(0, r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const engJson = require('../validation/engineers.json');
+  engJson[0].email = at('engineer');
+  fixture._setAccess(tab.access, tab.viewers, tab.pages); await app.store.get(true);
+  const headers = who => ({ cookie: 'planner_google=' + G.makeSession(G.cfg(), { email: at(who), name: '' }), 'content-type': 'application/json', origin: base });
+  const get = async (who, p) => { const r = await fetch(base + p, { headers: headers(who) }); return { status: r.status, text: await r.text() }; };
+  const send = async (who, action, body) => { const r = await fetch(base + '/api/' + action, { method: 'POST', headers: headers(who), body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json() }; };
+  const people = Object.keys(WANT).filter(w => !['stranger', 'nobody'].includes(w));
+
+  const boots = {};
+  for (const who of people) boots[who] = JSON.parse((await get(who, '/api/bootstrap')).text);
+  ok('everyone is told their own pages', people.every(w => same(boots[w].pages, WANT[w])));
+  ok('nobody is told anyone else’s', people.every(w => { const t = JSON.stringify({ ...boots[w], session: 0 }); return !/@hitproductions/.test(t) && !/"(access|viewers)"/.test(t); }));
+  ok('people with no pages are refused', (await get('stranger', '/')).status === 403 && (await get('nobody', '/')).status === 403 && (await get('nobody', '/api/bootstrap')).status === 403);
+  const html = {}; for (const who of people) html[who] = /window\.READONLY = true/.test((await get(who, '/')).text);
+  ok('whoever changes any page gets the full page, the rest the view', people.every(w => html[w] === !WANT[w].includes(E)), JSON.stringify(html));
+
+  // An empty body changes nothing, so only the refusal is being asked about.
+  const CHANGES = { calendar: ['save-overview', 'set-timeoff'], team: ['reassign', 'undo', 'save-project', 'set-status', 'set-lock', 'set-series', 'assign', 'clear-ghosts', 'replan-apply', 'rollback'],
+    creative: ['set-creative'], weekly: ['set-deliverable'] };
+  const wrong = [];
+  for (const who of people) for (const [i, page] of AC.PAGES.entries()) for (const a of CHANGES[page]) {
+    const r = await send(who, a), refused = r.status === 403 && r.body.readonly === true;
+    if (refused !== (WANT[who][i] !== E)) wrong.push(`${who} ${a} ${r.status}`);
+  }
+  ok('every change is refused to exactly the people who cannot edit its page', !wrong.length, wrong.join(', '));
+  const reads = [];
+  for (const who of people) {
+    const t = WANT[who][1];
+    if (((await get(who, '/api/schedule')).status === 200) !== (t !== N)) reads.push(who + ' schedule');
+    for (const p of ['history', 'analysis', 'report']) if (((await get(who, '/api/' + p)).status === 200) !== (t === E)) reads.push(who + ' ' + p);
+  }
+  ok('the schedule is for whoever sees Technical Team, the rest of it for its editors', !reads.length, reads.join(', '));
+
+  // A project with a creative team, seen by people with and without Creative Leads.
+  const title = boots.owner.projects[0].title;
+  const c = await send('manager', 'set-creative', { title, director: 'Director 1', episodes: 4, vocal_director: 'Vocal 1', lyricist: 'Lyricist 1', lyricist_due: '',
+    dub_linguist: [{ name: 'Linguist 1', due: '2027-03-01' }], sub_linguist: [{ name: 'Linguist 2', due: '' }] });
+  ok('someone who edits Creative Leads saves a team', c.status === 200 && c.body.ok === true, JSON.stringify(c.body).slice(0, 200));
+  ok('and gets back their own pages, with the schedule they can see', same(c.body.boot.pages, WANT.manager) && !!c.body.schedule);
+  const seen = async who => JSON.parse((await get(who, '/api/bootstrap')).text).projects.find(p => p.title === title);
+  const hid = await seen('team'), full = await seen('coordinator');
+  ok('whoever sees Creative Leads gets all of it', full.vocal_director === 'Vocal 1' && full.lyricist === 'Lyricist 1' && full.sub_linguist.length === 1);
+  ok('whoever does not gets only what their pages show: the director, and scripts with a due date', hid.director === 'Director 1' && hid.dub_linguist.length === 1 &&
+     !hid.vocal_director && !hid.lyricist && !hid.sub_linguist.length && !JSON.stringify(hid).includes('Vocal 1') && !JSON.stringify(hid).includes('Linguist 2'));
+  const last = JSON.parse((await get('owner', '/api/history')).text).latest;
+  const rb = await send('coordinator', 'rollback', { index: last });
+  ok('undoing a creative change needs Creative Leads', rb.status === 403 && /Creative Leads/.test(rb.body.error), JSON.stringify(rb.body));
+  ok('and whoever has both can', (await send('owner', 'rollback', { index: last })).body.ok === true);
+
+  const w = await send('permalance', 'set-deliverable', { title, was: null, item: { name: 'Trailer', date: '2027-03-02', note: '' } });
+  ok('someone with no Technical Team saves a due date, and is not sent the schedule', w.body.ok === true && !w.body.schedule && w.body.boot.pages.team === N, JSON.stringify(w.body).slice(0, 160));
+  ok('a calendar editor cannot mark a project complete', (await send('manager', 'set-status', { title, status: 'Complete' })).status === 403);
+  ok('someone who only looks at the calendar cannot delete', (await send('permalance', 'set-status', { title, status: 'Cancelled' })).status === 403);
+  const del = await send('manager', 'set-status', { title, status: 'Cancelled' });
+  ok('a calendar editor deletes a project', del.status === 200 && del.body.ok === true);
+  ok('but only an editor of Technical Team brings it back', (await send('manager', 'set-status', { title, status: '' })).status === 403 &&
+     (await send('coordinator', 'set-status', { title, status: '' })).body.ok === true);
+
+  delete engJson[0].email;
+  fixture._reset();
+  await new Promise(r => app.server.close(r));
+  Object.keys(saved).forEach(k => { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
+  delete require.cache[require.resolve('../webapp/server.js')];
+
+  // What each page offers them.
+  const js = f => require('fs').readFileSync(require('path').join(__dirname, '..', 'webapp', 'public', f), 'utf8');
+  const go = (pages, view, ro) => new Function('BOOT', 'window', 'v', `const PAGE_OF = v => ['schedule','projects','analysis','replan','report','history'].includes(v) ? 'team' : v;` +
+    js('pages.js').slice(js('pages.js').indexOf('const PAGES ='), js('pages.js').indexOf('// Links to other pages')) + 'return [allowed(v), canEdit(PAGE_OF(allowed(v)))];')({ pages }, { READONLY: ro }, view);
+  const P = who => AC.pagesFor(book, at(who)), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  ok('of Technical Team, whoever only looks at it gets the Schedule', eq(go(P('manager'), 'history'), ['schedule', false]) && eq(go(P('coordinator'), 'history'), ['history', true]));
+  ok('a hidden page opens the first one they have', eq(go(P('permalance'), 'schedule'), ['calendar', false]) && eq(go(P('team'), 'creative', true), ['calendar', false]));
+  ok('the view page never edits, whatever it is told', eq(go(AC.all('edit'), 'calendar', true), ['calendar', false]));
+}
+
 section('Lokal sign-in: engineers get the read-only view by email too (Tara, 2026-10-30)');
 {
   // The local copy keeps the Lokal WordPress sign-in. Its token carries a `login`; when that
@@ -2640,15 +2756,15 @@ section('Read-only instance: the refusal is on the server, not in the page');
 {
   const text = f => require('fs').readFileSync(require('path').join(__dirname, '..', 'webapp', 'public', f), 'utf8');
   const src = text('pages.js'), cut = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
-  const press = async ({ yes = true, typed = false, bin = false, reply }) => {
+  const press = async ({ yes = true, typed = false, bin = false, team = true, reply }) => {
     const log = { posts: [], closed: 0, errors: null };
     const all = [{ disabled: false }, { disabled: false }, { disabled: false }];
     const d = bin ? undefined : { typed: () => typed, querySelectorAll: () => all, close: () => { log.closed++; } };
-    await new Function('ask', 'post', 'took', 'paint', 'toast', 'showErrors', 'oops', 'errorList', 'd',
-      cut('const askDelete', 'function took(') + cut('async function deleteProject', '// ---- leave and holidays') + "return deleteProject('Harbor', d);")(
+    await new Function('ask', 'post', 'took', 'paint', 'toast', 'showErrors', 'oops', 'errorList', 'd', 'canEdit',
+      cut('const linksFor', '// ---- navigation') + cut('const askDelete', 'function took(') + cut('async function deleteProject', '// ---- leave and holidays') + "return deleteProject('Harbor', d);")(
       async (q, lines, ...rest) => { log.asked = { q, lines, rest }; return yes; },
       async (path, body) => { log.posts.push([path, body]); return reply(); },
-      () => { log.took = true; }, () => {}, x => { log.toast = x; }, (root, r) => { log.errors = r; }, x => { log.oops = x; }, r => [r.error], d);
+      () => { log.took = true; }, () => {}, (x, links) => { log.toast = x; log.links = links.map(l => l[0]); }, (root, r) => { log.errors = r; }, x => { log.oops = x; }, r => [r.error], d, () => team);
     return { ...log, stuck: all.some(x => x.disabled) };
   };
   const good = () => ({ ok: true }), unsaved = r => r.asked.lines.some(x => /not saved/.test(x));
@@ -2665,6 +2781,9 @@ section('Read-only instance: the refusal is on the server, not in the page');
       ok(`${what} is said, and nothing is left stuck`, !r.took && !r.closed && !r.stuck && (bin ? !!r.oops : !!r.errors.error), JSON.stringify(r));
     }
   }
+  const kept = await press({ reply: good }), sent = await press({ team: false, reply: good });
+  ok('Technical Team is only offered to someone who can change it', kept.links.join() === 'Show closed projects' && !sent.links.length &&
+     sent.asked.lines.some(x => /Someone who can change Technical Team can bring it back/.test(x)));
   ok('it warns when something typed would be lost, and only then', unsaved(await press({ typed: true, reply: good })) && !unsaved(await press({ reply: good })));
 
   const bin = (READONLY, p) => new Function('READONLY', 'esc', 'p', cut('const bpBin', 'const DAY_NAMES') + 'return bpBin(p);')(READONLY, x => x, p);

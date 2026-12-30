@@ -47,10 +47,13 @@ copy only.
 Tara), and the planner uses it to decide what each person sees:
 
 - **Planners listed on the sheet's `Access` tab** get the full planner.
-- **Read-only people** get the read-only view on the main local link, and the server refuses any
-  change they send. That is every **engineer** (the Engineers tab's `email` column) and anyone
-  the Access tab lists with `view` in its `role` column (for people who are not engineers).
-  The separate read-only link is no longer used.
+- **Page by page:** the Access tab can also say `edit`, `view` or `no` for each of the four pages,
+  per person. The server refuses any change to a page that is not theirs to edit, and a hidden
+  page is not sent to them at all.
+- **Every engineer** (the Engineers tab's `email` column) can look at the calendar, the schedule
+  and the weekly due dates, and change nothing. Creative Leads is hidden from them.
+- **Anyone listed with `view`** in the `role` column, and nothing in the page columns, can look at
+  everything and change nothing. The separate read-only link is no longer used.
 - **Anyone else** who signs in through Lokal sees *"No access to the planner"*.
 
 Tara manages both lists in the sheet; changes apply within a few minutes, no restart. If the
@@ -75,7 +78,8 @@ with full editing, as before this update.
 - **Engineers tab:** Tara has already added an `email` column and set Mat's `overflow_only` to
   `Yes`. Leave both as they are. The `email` column decides who gets the read-only view.
 - **Access tab:** Tara has added it, with the planners' emails and a `role` column. Blank or
-  `edit` is the full planner; `view` is the read-only view. It decides who gets in at all. Do not
+  `edit` is the full planner; `view` is the read-only view. Four more columns, one per page, set
+  it page by page (see `GOOGLE-LOGIN.md`). It decides who gets in at all. Do not
   rename or delete it or its columns: deleting the tab removes the lock.
 
 ## Check after the update

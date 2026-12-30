@@ -47,6 +47,20 @@ const scriptDue = p => [['dub_linguist', 'Dub script'], ['sub_linguist', 'Sub sc
 const bpWaiting = () => BOOT.projects.filter(p => p.needs.length && bpCurrent(p)).sort(byDue);
 const bpFind = title => BOOT.projects.find(p => p.title === title);
 
+// ---- who may do what: 'edit', 'view' or 'no' for each page, from the server, which enforces it
+const PAGES = ['calendar', 'team', 'creative', 'weekly'];
+const canSee = page => !BOOT.pages || BOOT.pages[page] !== 'no';
+const canEdit = page => !window.READONLY && (!BOOT.pages || BOOT.pages[page] === 'edit');
+// Of Technical Team, someone who cannot change it is only shown the Schedule.
+function allowed(view) {
+  const page = PAGE_OF(view);
+  if (canSee(page)) return page === 'team' && !canEdit('team') ? 'schedule' : view;
+  const first = PAGES.find(canSee) || 'calendar';
+  return first === 'team' ? 'schedule' : first;
+}
+// Links to other pages, without the ones this person could do nothing with.
+const linksFor = (...links) => links.filter(([ok]) => ok).map(([, ...link]) => link);
+
 // ---- navigation
 function goTo(view) {
   if ($('toast')) $('toast').innerHTML = '';
@@ -55,8 +69,9 @@ function goTo(view) {
 }
 function paintNav() {
   const page = PAGE_OF(VIEW);
-  const counts = READONLY ? {} : { team: bpWaiting().length, creative: BOOT.projects.filter(p => bpCurrent(p) && !p.director).length };
+  const counts = { team: canEdit('team') ? bpWaiting().length : 0, creative: canEdit('creative') ? BOOT.projects.filter(p => bpCurrent(p) && !p.director).length : 0 };
   document.querySelectorAll('.nav button').forEach(b => {
+    b.hidden = !canSee(b.dataset.page);
     b.classList.toggle('on', b.dataset.page === page);
     if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     const n = counts[b.dataset.page] || 0;
@@ -66,7 +81,7 @@ function paintNav() {
   if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 20;
   const sub = $('subnav');
   if (sub) {
-    sub.hidden = page !== 'team';
+    sub.hidden = page !== 'team' || !canEdit('team');
     sub.querySelectorAll('button').forEach(b => {
       b.classList.toggle('on', b.dataset.view === VIEW);
       if (b.dataset.view === VIEW) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -146,7 +161,8 @@ function ask(question, lines, yes, no, careful) {
 const askDelete = (title, typed) => ask(`Delete ${title}?`,
   [...(typed ? ['What you changed in this form is not saved.'] : []),
     'Its weeks go back to the engineers holding them and it leaves every page.',
-    'It stays in the sheet, marked Cancelled. To bring it back: Technical Team, Projects, Show closed. Its engineers are then assigned again.'],
+    canEdit('team') ? 'It stays in the sheet, marked Cancelled. To bring it back: Technical Team, Projects, Show closed. Its engineers are then assigned again.'
+      : 'It stays in the sheet, marked Cancelled. Someone who can change Technical Team can bring it back, and its engineers are then assigned again.'],
   'Delete', 'Keep project', true);
 function took(r) {
   if (r.boot) BOOT = r.boot;
@@ -283,9 +299,9 @@ function calendarYear() {
           (x.due.name ? `<span>${esc(x.due.name)}</span><small>due ${bpDm(x.due.date)}</small>` : `<span>Due ${bpDm(x.due.date)}</span>`) + `</div>`;
       }
       const who = bpWho(p, x.ph).join(' + '), open = x.ph && p.needs.includes(x.ph);
-      const name = who ? esc(who) : open ? (READONLY ? 'Unassigned' : 'Assign') : x.k === 'pre' ? 'Pre-prod' : esc(x.label);
+      const name = who ? esc(who) : open ? (canEdit('team') ? 'Assign' : 'Unassigned') : x.k === 'pre' ? 'Pre-prod' : esc(x.label);
       const tip = [x.label + ' ' + bpRange(x.from, x.to), who || (open && 'nobody assigned yet')].filter(Boolean).join(', ');
-      const tag = open && !READONLY ? 'button' : 'div';
+      const tag = open && canEdit('team') ? 'button' : 'div';
       return `<${tag}${tag === 'button' ? ` type="button" data-assign="${esc(p.title)}"` : ''} class="bp-bk bp-${x.k}${open ? ' un' : ''}" style="${at(x)}" title="${esc(tip)}">` +
         `<span>${name}</span><small ${words([bpRange(x.from, x.to), 'to ' + bpDm(x.to)])}></small></${tag}>`;
     }).join('');
@@ -478,10 +494,10 @@ function projectForm(title) {
     if (!TEAM_VIEWS.includes(VIEW) || r.created) VIEW = 'calendar';
     paint();
     const named = r.renamed ? ` as \u201c${r.title}\u201d, because that name is taken` : '';
-    const team = ['Technical Team', () => { BP.hot = r.title; BP.allQueue = true; goTo('schedule'); }];
-    if (r.created) toast(`Added to every page${named}.`, (r.needs.length ? [['Assign engineers', team[1]]] : []).concat([['Assign creative team', () => openCreative(r.title)]]), r.clashes);
-    else if (r.over && r.over.length) toast(`${r.moved.join(', ')} moved with the dates.`, [team], r.over.map(o => `${o.engineer} is now over ${BOOT.limit} projects at once, week of ${bpDm(o.week)}.`).concat(r.clashes || []));
-    else toast(r.moved ? `Saved. ${r.moved.join(', ')} moved with the dates.` : `Saved${named}.`, r.needs.length && r.moved ? [['Assign engineers', team[1]]] : [], r.clashes);
+    const toTeam = () => { BP.hot = r.title; BP.allQueue = true; goTo('schedule'); }, team = canEdit('team');
+    if (r.created) toast(`Added to every page${named}.`, linksFor([r.needs.length && team, 'Assign engineers', toTeam], [canEdit('creative'), 'Assign creative team', () => openCreative(r.title)]), r.clashes);
+    else if (r.over && r.over.length) toast(`${r.moved.join(', ')} moved with the dates.`, linksFor([canSee('team'), 'Technical Team', toTeam]), r.over.map(o => `${o.engineer} is now over ${BOOT.limit} projects at once, week of ${bpDm(o.week)}.`).concat(r.clashes || []));
+    else toast(r.moved ? `Saved. ${r.moved.join(', ')} moved with the dates.` : `Saved${named}.`, linksFor([r.needs.length && r.moved && team, 'Assign engineers', toTeam]), r.clashes);
     return null;
   }, key => {
     const [k, i, part] = key.split('.');
@@ -512,7 +528,7 @@ async function deleteProject(title, d) {
     return;
   }
   took(r); paint(); if (d) d.close();
-  toast(`${title} is deleted.`, [['Show closed projects', () => { SHOW_DONE = true; goTo('projects'); }]]);
+  toast(`${title} is deleted.`, linksFor([canEdit('team'), 'Show closed projects', () => { SHOW_DONE = true; goTo('projects'); }]));
 }
 
 // ---- leave and holidays
@@ -584,7 +600,7 @@ function wireTeamQueue() {
     if (!r.ok) { b.disabled = false; b.textContent = 'Assign'; f.querySelector('.bp-errs').innerHTML = errorList(r).map(x => `<div>${esc(x)}</div>`).join(''); return; }
     took(r); paint();
     toast(`${r.title}: ${r.rows.map(x => `${{ Dub: 'recording', Edit: 'editing', Mix: 'mixing' }[x.phase] || x.phase} ${x.engineer}`).join(', ')}.${r.warnings ? ' ' + r.warnings : ''}`,
-      [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]], r.clashes);
+      linksFor([canSee('calendar'), 'See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]), r.clashes);
   }));
   document.querySelectorAll('.bp-q [data-more]').forEach(b => b.addEventListener('click', () => { goTo('projects'); openForm(b.dataset.more); }));
   if ($('qAll')) $('qAll').addEventListener('click', () => { BP.allQueue = true; paint(); });
@@ -713,8 +729,8 @@ function wireCreative() {
       if (!r.ok) { BP.errs = r; paint(); return; }
       took(r); BP.open = null; BP.draft = null; BP.errs = null; BP.hot = r.title; paint();
       const due = scriptDue(bpFind(r.title)), next = due.find(x => x.date >= bpToday()) || due[0];
-      toast(`${r.title}: creative team saved.`, (next ? [['Weekly Due Dates', () => { BP.hot = r.title; BP.wd = 'week'; BP.week = bpMon(bpT(next.date)); goTo('weekly'); }]] : [])
-        .concat(r.creative.director ? [['See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]] : []));
+      toast(`${r.title}: creative team saved.`, linksFor([next && canSee('weekly'), 'Weekly Due Dates', () => { BP.hot = r.title; BP.wd = 'week'; BP.week = bpMon(bpT(next.date)); goTo('weekly'); }],
+        [r.creative.director && canSee('calendar'), 'See it in the calendar', () => { BP.view = 'year'; BP.hot = r.title; goTo('calendar'); }]));
     });
   }
   bpFlash();
@@ -741,7 +757,7 @@ function renderWeekly() {
     return READONLY ? `<div class="dv man">${t}</div>` : `<button type="button" class="dv man" data-dv="${esc(p.title)}" data-i="${i}">${t}</button>`; };
 
   const scr = (p, x) => { const t = `${x.name}${x.note ? `<small>${esc(x.note)}</small>` : ''}`;
-    return READONLY ? `<div class="dv scr">${t}</div>` : `<button type="button" class="dv scr" data-scr="${esc(p.title)}">${t}</button>`; };
+    return !canEdit('creative') ? `<div class="dv scr">${t}</div>` : `<button type="button" class="dv scr" data-scr="${esc(p.title)}">${t}</button>`; };
 
   if (BP.wd === 'all') {
     if (!list.length) return h + '<div class="bp-none box">No projects yet</div>';
