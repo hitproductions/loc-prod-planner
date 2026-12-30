@@ -389,6 +389,7 @@ function panel(title, body, foot, onSubmit, find, far) {
   d.setAttribute('aria-label', title);
   d.innerHTML = `<form method="dialog" novalidate><header><h2>${esc(title)}</h2><button type="button" class="bp-x" data-close aria-label="Close">${BP_X}</button></header>` +
     `<div class="bd">${body}<div class="bp-errs" role="alert"></div></div><footer>${foot}<button type="button" class="btn" data-close>Cancel</button>${far || ''}</footer></form>`;
+  d.close = () => { Motion.panelOut(d); HTMLDialogElement.prototype.close.call(d); };
   document.body.appendChild(d);
   const state = () => JSON.stringify([...d.querySelectorAll('.bd input,.bd select')].map(x => x.value));
   let was = '';
