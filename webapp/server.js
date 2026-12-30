@@ -16,6 +16,7 @@ const history = require('./history.js');
 const { gate } = require('./gate.js');
 const { ssoGate } = require('./sso.js');
 const google = require('./google.js');
+const access = require('./access.js');
 const { makeCsrfToken, writeGate } = require('./csrf.js');
 
 register('fixture', require('./sources/fixture.js'));
@@ -50,7 +51,7 @@ if (SOURCE === 'sheets') {
 // the browser stops the UI offering an edit, but anyone can POST to /api/reassign with
 // curl, so the refusal has to live here. Set PLANNER_READONLY=1 to make a whole process
 // read-only — handy for looking at the live book locally. The separate engineer SITE is
-// gone (Tara, 2026-12-22): one link, and the sign-in decides (see readOnlyFor below).
+// gone (Tara, 2026-12-22): one link, and the sign-in decides (see access.js).
 //
 // Two instances against one sheet is safe in this direction only: the read-only one
 // holds no re-plan stash and never writes, so the single-instance rule (§ store.js)
@@ -58,12 +59,9 @@ if (SOURCE === 'sheets') {
 // to the TTL, which is why the page says how old the read is.
 const READONLY = process.env.PLANNER_READONLY === '1';
 
-// One link for everyone (Tara, 2026-10-29). Signed in with Google, an engineer -- an address
-// in the Email column of the Engineers tab -- gets the read-only engineer view, enforced here
-// exactly as PLANNER_READONLY is. Everyone else at Hit gets the full planner. Read from the
-// book, so a change on the sheet applies within the cache's few minutes, no redeploy.
-const isEngineer = (book, email) => !!email &&
-  (book.engineers || []).some(e => String(e.email || '').trim().toLowerCase() === email);
+// One link for everyone (Tara, 2026-10-29): the sign-in decides who sees and changes what, page
+// by page, and it is enforced here (access.js). Read from the book, so a change on the sheet
+// applies within the cache's few minutes, no redeploy.
 // Who is signed in, as an email: Google's address, or the Lokal WordPress sign-in's (Tara,
 // 2026-10-30: the local copy keeps Lokal). Lokal sends a `login`; it counts when it is an
 // email address, or when the token also carries an `email`. Anything else matches nobody, so
@@ -74,8 +72,8 @@ function signedInEmail(req) {
   const v = u ? String(u.email || u.login || '').trim().toLowerCase() : '';
   return /^[^@\s]+@[^@\s]+$/.test(v) ? v : '';
 }
-// The Access tab (Tara, 2026-10-30): when the sheet has one, only its emails get the planner,
-// engineers get the read-only view, and anyone else the sign-in let through is refused here.
+// The Access tab (Tara, 2026-10-30): when the sheet has one, only the people on it and the
+// engineers get in, and anyone else the sign-in let through is refused here.
 // Applies to whoever the sign-in names by email (Google always; Lokal when its login is one).
 const DENIED = logout => `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Loc Prod Planner</title>
@@ -84,25 +82,16 @@ color:#000;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-
 h1{font-size:22px;margin:0 0 8px}p{color:#646667;margin:0 0 20px}a{color:#000;font-weight:700}</style>
 <main><h1>No access to the planner</h1><p>Your account is signed in, but it is not on the planner's access list. Ask Tara to add you.</p>
 ${logout ? '<a href="/auth/logout">Sign in with another account</a>' : ''}</main>`;
-// Read-only: an engineer, or someone the Access tab lists with a "view" role.
-const isViewer = (book, email) => isEngineer(book, email) ||
-  (!!email && (book.viewers || []).includes(email));
+const pagesOf = (book, req) => READONLY ? access.all('view') : access.pagesFor(book, signedInEmail(req));
+// The same without a book in hand, which is only read when the answer depends on it.
+const pagesNow = async req => pagesOf(READONLY || !signedInEmail(req) ? {} : await store.get(), req);
+const canEditAny = pages => access.any(pages, access.edits);
 async function accessGate(req, res) {
-  const email = signedInEmail(req);
-  if (!email) return true;
-  const book = await store.get();
-  if (!Array.isArray(book.access)) return true;
-  if (book.access.includes(email) || isViewer(book, email)) return true;
+  if (access.any(await pagesNow(req), access.sees)) return true;
   res.writeHead(403, { 'content-type': req.url.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8',
                        'cache-control': 'no-store' });
   res.end(req.url.startsWith('/api/') ? '{"ok":false,"error":"Not on the planner access list."}' : DENIED(!!req.googleUser));
   return false;
-}
-async function readOnlyFor(req) {
-  if (READONLY) return true;
-  const email = signedInEmail(req);
-  if (!email) return false;
-  return isViewer(await store.get(), email);
 }
 const PORT = Number(process.env.PORT || 8127);
 const HOST = process.env.HOST || undefined;
@@ -187,11 +176,35 @@ const ROUTES = {
              latest: events.length - 1,
              diff: history.diffEvent(b.bookings, events, i) };
   },
-  '/api/bootstrap': b => Object.assign(api.bootstrap(b), { readonly: READONLY }),
+  '/api/bootstrap': (b, q, req) => bootFor(b, req),
   '/api/schedule':  (b, q) => api.schedule(b, { mode: q.get('mode'), from: q.get('from'), to: q.get('to') }),
   '/api/analysis':  (b, q) => api.analysis(b, { from: q.get('from') }),
   '/api/report':    (b, q) => api.report(b, { month: q.get('month') }),
 };
+
+// What a page may be asked for, besides the bootstrap: the schedule by whoever sees Technical
+// Team, the rest of that page by whoever edits it ("Viewing only of SCHEDULE", Rudolf).
+const mayRead = (pages, route) => route === '/api/bootstrap' ? true
+  : route === '/api/schedule' ? access.sees(pages, 'team') : READONLY || access.edits(pages, 'team');
+
+// Everything the pages are drawn from, for the person asking: what they may do, their own name if
+// they are an engineer (for the phone's My schedule), and no creative details beyond the ones
+// their other pages show. Addresses never go to the page.
+function bootFor(book, req) {
+  const pages = pagesOf(book, req), email = signedInEmail(req), boot = api.bootstrap(book);
+  const mine = email && (book.engineers || []).find(e => String(e.email || '').trim().toLowerCase() === email);
+  if (!access.sees(pages, 'creative')) {
+    // Weekly Due Dates shows a script by its due date, with whose it is; the calendar shows the director.
+    const due = l => access.sees(pages, 'weekly') ? (l || []).filter(x => x.due) : [];
+    boot.projects = boot.projects.map(p => {
+      const lyrics = access.sees(pages, 'weekly') && p.lyricist_due;
+      return { ...p, episodes: '', vocal_director: '', dub_linguist: due(p.dub_linguist), sub_linguist: due(p.sub_linguist),
+               lyricist: lyrics ? p.lyricist : '', lyricist_due: lyrics ? p.lyricist_due : '',
+               scripts: access.sees(pages, 'weekly') ? p.scripts : [] };
+    });
+  }
+  return withPlannerSession({ ...boot, pages, readonly: !canEditAny(pages), me: mine ? mine.name : null }, req);
+}
 
 // Actions are pure too: book + payload -> a change set. The route applies it and hands
 // back fresh state in the same response, so the client never has to ask again — the
@@ -218,8 +231,10 @@ const ACTIONS = {
   // Both take the request as a third argument: the preview stash is per signed-in person.
   '/api/replan':        previewReplan,      // async
   '/api/replan-apply':  applyReplan,
-  '/api/rollback':      (b, p) => rollback(b, p),
+  '/api/rollback':      (b, p, req) => rollback(b, p, req),
 };
+
+const noEdit = page => `You can't change ${access.COLUMNS[page]}. Ask someone who can.`;
 
 // Undo one event by putting its rows back the way they were: retire what it wrote,
 // revive what it retired.
@@ -227,7 +242,7 @@ const ACTIONS = {
 // The MOST RECENT event only. Rolling back an earlier one would revive rows that later
 // changes have since moved on from, producing a book that never existed — and no
 // warning could make that safe. Roll back in order or not at all.
-async function rollback(book, p) {
+async function rollback(book, p, req) {
   const events = await store.events();
   if (!events.length) return { ok: false, error: 'Nothing in the log yet.' };
   const i = Number(p.index);
@@ -236,6 +251,9 @@ async function rollback(book, p) {
       'Undoing an earlier one would revive rows that later changes have moved past.' };
   }
   const e = events[i];
+  // Undoing a change is making one, on the page it was made on.
+  const page = access.pageOf(e.action);
+  if (!access.edits(pagesOf(book, req), page)) return { ok: false, denied: true, readonly: true, error: noEdit(page) };
   const undoAppended = history.nums(e.appended);
   const revive = history.nums(e.superseded);
 
@@ -480,26 +498,11 @@ const server = http.createServer(async (req, res) => {
     const route = ROUTES[url.pathname];
     if (route) {
       const book = await store.get(url.searchParams.get('fresh') === '1');
+      if (!mayRead(pagesOf(book, req), url.pathname)) return send(res, 403, JSON.stringify({ ok: false, error: 'Not one of your pages.' }));
       // await, because a read route may be async too — /api/history reads the log.
       // Without this the handler's Promise was JSON.stringify'd, which is "{}".
-      let payload = await route(book, url.searchParams);
-      if (url.pathname === '/api/bootstrap') {
-      payload.readonly = READONLY || isViewer(book, signedInEmail(req));
-      // The signed-in engineer's own name, for the phone's My schedule view (Tara, 2026-12-14).
-      // Only the name: the addresses themselves never go to the page.
-      const mine = signedInEmail(req) && (book.engineers || []).find(e =>
-        String(e.email || '').trim().toLowerCase() === signedInEmail(req));
-      payload.me = mine ? mine.name : null;
-      payload = withPlannerSession(
-      payload,
-      req
-     );
-
-     res.setHeader(
-       'Cache-Control',
-       'private, no-store'
-     );
-    }
+      const payload = await route(book, url.searchParams, req);
+      if (url.pathname === '/api/bootstrap') res.setHeader('Cache-Control', 'private, no-store');
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       res.setHeader('server-timing', `app;dur=${ms.toFixed(1)}`);
       return send(res, 200, JSON.stringify(payload));
@@ -522,12 +525,10 @@ const server = http.createServer(async (req, res) => {
           error: 'This is a read-only copy of the planner. Changes are made in the ' +
                  'editing app.' }));
       }
-      if (await readOnlyFor(req)) {
-        return send(res, 403, JSON.stringify({ ok: false, readonly: true,
-          error: 'Engineers have the read-only view. Ask a planner to make this change.' }));
-      }
       const body = await readBody(req);
       const book = await store.get();
+      const pages = pagesOf(book, req), lacking = access.lacks(pages, url.pathname.replace('/api/', ''), body);
+      if (lacking) return send(res, 403, JSON.stringify({ ok: false, readonly: true, error: noEdit(lacking) }));
       // req too: the re-plan stash is kept per signed-in person, so both halves of the
       // preview/apply pair know whose preview it is. Every other action ignores it.
       const result = await action(book, body, req);
@@ -539,25 +540,14 @@ const server = http.createServer(async (req, res) => {
                                            by: req.googleUser ? req.googleUser.email
                                              : (req.plannerUser && req.plannerUser.login) || '',
                                            revert: result.revert });
-const next = await store.get(true);
-
-result.boot = withPlannerSession(
-  api.bootstrap(next),
-  req
-);
-
-result.schedule = api.schedule(
-  next,
-  {
-    mode: body.mode,
-    from: body.from,
-    to: body.to
-  }
-);
+        const next = await store.get(true);
+        result.boot = bootFor(next, req);
+        if (access.sees(pagesOf(next, req), 'team'))
+          result.schedule = api.schedule(next, { mode: body.mode, from: body.from, to: body.to });
       }
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       res.setHeader('server-timing', `app;dur=${ms.toFixed(1)}`);
-      return send(res, 200, JSON.stringify(result));
+      return send(res, result.denied ? 403 : 200, JSON.stringify(result));
     }
     // static client
     // A read-only instance IS the engineer view, so it serves that page at every path.
@@ -565,7 +555,7 @@ result.schedule = api.schedule(
     // Re-plan and History all still on screen, which is not what "view-only" means to
     // the person opening the link.
     let p = url.pathname === '/' ? '/index.html' : url.pathname;
-    if ((p === '/index.html' || p === '/view.html') && await readOnlyFor(req)) p = '/view.html';
+    if ((p === '/index.html' || p === '/view.html') && !canEditAny(await pagesNow(req))) p = '/view.html';
     if (p.includes('..')) return send(res, 400, '{"error":"bad path"}');
     const file = path.join(__dirname, 'public', p);
     // isFile(), not existsSync(): a directory (/fonts/, /login/) exists and then failed in

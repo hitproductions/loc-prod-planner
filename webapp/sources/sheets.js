@@ -23,6 +23,7 @@ const ACCESS_TAB = 'Access';
 const TIMEOFF_TAB = 'Time off';
 const TIMEOFF_HEADERS = ['type', 'who', 'from', 'to', 'note'];
 const D = require('../details.js');
+const { readAccess } = require('../access.js');
 // `revert` carries what a rollback needs to put a PROJECT ROW back — the row numbers
 // alone cannot express "and it was not cancelled before this". Added 2026-08-31 after
 // rolling back a cancel revived its bookings and left the project marked Cancelled,
@@ -291,21 +292,15 @@ function createSheetsSource(opts) {
     // ---- Access (optional). With the tab, only its emails get the planner and engineers get
     // the read-only view; anyone else signed in is refused. Without it nothing is locked. Read
     // on its own, because a batch read fails whole when one of its tabs does not exist.
-    // An optional `role` column (Tara, 2026-11-03): blank or "edit" is the full planner; anything
-    // else ("view") is the read-only view, like an engineer's, for people who are not engineers.
-    // Only blank or "edit" grants editing, so a typo can never give someone more than they had.
-    let access = null, viewers = [];
+    // Its rows, and the column for each page, are explained in access.js.
+    let access = null, viewers = [], pages = {};
     try {
       const r = await auth.api(`spreadsheets/${id}/values/` + encodeURIComponent(`${ACCESS_TAB}!A:Z`));
       const vals = r.values || [];
       const a = mapper(vals[0] || []);
-      const rows = a.has('email') ? vals.slice(1)
-        .map(row => ({ email: String(a(row, 'email') || '').trim().toLowerCase(),
-                       role: String(a(row, 'role') || '').trim().toLowerCase() }))
-        .filter(x => x.email) : [];
-      access = rows.filter(x => !x.role || x.role === 'edit').map(x => x.email);
-      viewers = rows.filter(x => x.role && x.role !== 'edit').map(x => x.email);
-      if (!rows.length) console.warn('The Access tab lists nobody (it needs an "email" column): only engineers can sign in.');
+      ({ access, viewers, pages } = readAccess(vals.slice(1), a));
+      if (!access.length && !viewers.length && !Object.keys(pages).length)
+        console.warn('The Access tab lists nobody (it needs an "email" column): only engineers can sign in.');
     } catch (e) {
       if (!(e && e.status === 400 && /unable to parse range/i.test(e.message))) throw e;
     }
@@ -320,7 +315,7 @@ function createSheetsSource(opts) {
     } catch (e) {
       if (!(e && e.status === 400 && /unable to parse range/i.test(e.message))) throw e;
     }
-    return { engineers, projects, bookings, access, viewers, timeoff };
+    return { engineers, projects, bookings, access, viewers, pages, timeoff };
   }
 
   // Rewrites the Time off tab from a cleaned list, creating the tab the first time.

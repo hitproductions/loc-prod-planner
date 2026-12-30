@@ -56,7 +56,7 @@ Everyone uses the same address. Who gets what is decided by the **Engineers** ta
 1. Add a column headed `email` to the Engineers tab (row 1, any position).
 2. Type each engineer's Hit Google address in it, one per engineer. Capitals do not matter.
 
-A signed-in person whose address is in that column gets the read-only engineer view, and the server refuses any change they send. Everyone else at Hit gets the full planner. Edits to the column apply within a few minutes, no redeploy.
+A signed-in person whose address is in that column can look at the Overview Calendar, the Technical Team schedule and Weekly Due Dates, and the server refuses any change they send. Creative Leads is hidden from them. With no **Access** tab, everyone else at Hit gets the full planner. Edits to the column apply within a few minutes, no redeploy.
 
 **An engineer with no address in the column can edit.** Fill it in for everyone, Daryl included, before sharing the link.
 
@@ -76,6 +76,27 @@ a few minutes, no redeploy.
 To give someone who is not an engineer the **read-only view**, add a `role` column (cell B1) and
 write `view` beside their email. Blank or `edit` is the full planner. Anything other than blank
 or `edit` counts as view, so a typo never gives someone editing.
+
+### Page by page
+
+To give someone different rights on each page, add four more columns to the Access tab, headed
+exactly `Overview Calendar`, `Technical Team`, `Creative Leads` and `Weekly Due Dates`. In each:
+
+| Cell | Meaning |
+|---|---|
+| `edit` | They can change the page. |
+| `view` | They can look at it. For Technical Team, that is the Schedule only. |
+| `no` | They do not see it. |
+| blank | The `role` cell decides. If that is blank too, the page is hidden. |
+
+Any other word counts as `view`, so a typo never gives someone editing. A row with all four cells
+blank works as before: the `role` column decides for the whole planner.
+
+**When adding someone, write `view` in `role` and fill in all four cells.** A copy of the planner
+that has not been updated yet reads only `role`, and there a blank means full editing.
+
+Engineers need no row. To change what all of them see, add a row with `engineers` in the email
+column and fill in its four cells; to change it for one engineer, give them a row of their own.
 
 **An Access tab with no emails locks everyone out except engineers**,
 so add your own email first. Deleting the tab removes the lock.

@@ -48,12 +48,20 @@ Against the real spreadsheet:
     PLANNER_SOURCE=sheets \
     node webapp/server.js
 
-### The engineer view: by permission, not a separate copy
+### Who sees and changes what: by permission, page by page
 
 Everyone uses one instance and one link. The server looks up the signed-in person on the sheet
-(`readOnlyFor` in `server.js`): engineers (the Engineers tab's `email` column) and anyone the
-Access tab lists as `view` are served `view.html`, and **every write they send is refused by the
-server**. It is the same `app.js` and `pages.js` with editing off, not a second hand-written page,
+(`pagesFor` in `access.js`) and gives them `edit`, `view` or `no` on each of the four pages, from
+their row on the Access tab or, for an engineer (the Engineers tab's `email` column), the
+engineers' own set. What goes in the cells is in `deploy/GOOGLE-LOGIN.md`.
+
+**The server enforces it**, and the page only follows: a change is refused unless the person edits
+the page it belongs to, data for a hidden page is not sent, and someone who only looks at
+Technical Team gets its Schedule alone. Deleting a project needs Overview Calendar or Technical
+Team; undoing a change in History needs Technical Team and the page the change was made on.
+
+Whoever edits at least one page is served `index.html`, everyone else `view.html`. It is the same
+`app.js` and `pages.js` with editing off where it is not theirs, not a second hand-written page,
 because a second page drifts from the first.
 
 This needs a sign-in in front (Google, or Lokal on the local copy). With none, the app cannot tell

@@ -8,7 +8,10 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g,
 // Set by view.html. It turns the editing off in the UI; the REFUSAL lives on the
 // server (PLANNER_READONLY=1), because a flag in the browser stops the page offering
 // an edit but stops nobody from calling the endpoint directly.
-const READONLY = !!window.READONLY;
+//
+// On the full page it is set for the page on screen each time one is drawn, since someone can
+// change one page and only look at another (2026-12-31).
+let READONLY = !!window.READONLY;
 
 const requestUrl = path =>
   new URL(String(path).replace(/^\/+/, ''), document.baseURI).toString();
@@ -24,8 +27,10 @@ function scheduleUrl() {
   return '/api/schedule?' + q;
 }
 
+// Only for someone who sees Technical Team; nothing else is drawn from it.
+async function readSchedule() { SCHED = canSee('team') ? await get(scheduleUrl()) : null; }
 async function loadSchedule() {
-  SCHED = await get(scheduleUrl());
+  await readSchedule();
   paint();
 }
 
@@ -87,7 +92,7 @@ if (logout) {
     rl.textContent = 'Reading\u2026';
     // fresh=1 skips the TTL, so this is a real re-read and not a cache hit.
     BOOT = await get('/api/bootstrap?fresh=1');
-    SCHED = await get(scheduleUrl());
+    await readSchedule();
     ANALYSIS = null; REPORT = null; HISTORY = null; OPENED = null;
     paint();
   });
@@ -415,8 +420,8 @@ const CHEVRON = d => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}"
 // The phone always shows Engineers over the whole book; a desktop choice of Projects mode or a
 // quarter range would otherwise leave it with nothing to show.
 PHONE_Q.addEventListener('change', () => {
-  if (!BOOT || !SCHED) return;
-  if (isPhone() && (MODE !== 'engineer' || RANGE.from || RANGE.to)) {
+  if (!BOOT) return;
+  if (SCHED && isPhone() && (MODE !== 'engineer' || RANGE.from || RANGE.to)) {
     MODE = 'engineer'; RANGE = { from: null, to: null }; loadSchedule();
   } else paint();
 });
@@ -2155,6 +2160,8 @@ function placeSchedule() {
 
 function paint() { draw(); restoreFocus(); }
 function draw() {
+  VIEW = allowed(VIEW);
+  READONLY = !canEdit(PAGE_OF(VIEW));
   syncTop();
   closeCal();          // its listeners live on document; a repaint must not orphan them
   paintNav();
@@ -2349,7 +2356,7 @@ function absorb(r) {
 }
 
 async function post(path, body) {
-  if (READONLY) return { ok: false, readonly: true,
+  if (window.READONLY) return { ok: false, readonly: true,
     error: 'This is a read-only copy of the planner.' };
   const t0 = performance.now();
   // The view is sent with the write so the fresh schedule comes back in the
@@ -2371,6 +2378,6 @@ wireNav();                   // no fetch — every page comes from what we alrea
 
 (async () => {
   BOOT = await get('/api/bootstrap');
-  SCHED = await get(scheduleUrl());
+  await readSchedule();
   paint();
 })();
