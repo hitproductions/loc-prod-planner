@@ -2158,7 +2158,7 @@ function placeSchedule() {
   SCROLL.top = wrap.scrollTop; SCROLL.left = wrap.scrollLeft;
 }
 
-function paint() { draw(); restoreFocus(); }
+function paint() { const was = Motion.before(); draw(); restoreFocus(); Motion.after(was); }
 function draw() {
   VIEW = allowed(VIEW);
   READONLY = !canEdit(PAGE_OF(VIEW));

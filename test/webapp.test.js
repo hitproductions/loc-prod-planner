@@ -2879,6 +2879,18 @@ section('Read-only instance: the refusal is on the server, not in the page');
   ok('names are listed under the dates otherwise', /class="bp-hols"><span [^>]*>Holy Week<\/span>/.test(spring));
   ok('a word wider than its week gets the room, and only that', /<span class="w"[^>]*>Independence Day</.test(calendar([hol('2027-06-12', '2027-06-12', 'Independence Day')])) && !/class="w"/.test(spring));
 
+  // How the pages move, 2026-12-31. It may fail; the planner may not.
+  for (const f of ['index.html', 'view.html']) ok(`${f} loads the motion before the page that uses it`, /motion\.js"><\/script>\s*<script src="\.\/app\.js"/.test(text(f)));
+  ok('every redraw is played from where things were', /function paint\(\) \{ const was = Motion\.before\(\); draw\(\); restoreFocus\(\); Motion\.after\(was\); \}/.test(text('app.js')));
+  {
+    const said = [], broken = { querySelector() { throw new Error('no page'); }, querySelectorAll() { throw new Error('no page'); } };
+    const M = new Function('document', 'console', 'matchMedia', text('motion.js') + '; return Motion;')(broken, { warn: (...a) => said.push(a) }, () => ({ matches: false }));
+    let threw = false;
+    try { M.after(M.before()); M.after({ rows: null }); M.panelOut({ open: true, childNodes: null }); } catch (e) { threw = true; }
+    ok('motion that goes wrong never stops the planner', !threw && said.length > 0, String(said.length));
+  }
+  ok('someone who asks for less movement gets fades', /@media \(prefers-reduced-motion:reduce\)\{dialog:is\(\.bp-dr,\.bp-sure\)\[open\],\.bp-toast\{animation:mo-fade/.test(text('app.css')) && /if \(calm\(\)\) return;/.test(text('motion.js')));
+
   const css = text('app.css'), token = n => css.match(new RegExp('--' + n + ':(#[0-9A-Fa-f]{6})'))[1];
   const lum = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
