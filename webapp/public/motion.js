@@ -134,7 +134,7 @@ const Motion = (() => {
       // Out of the table it loses the table's own styles, so it carries them.
       const theirs = all('*', n.el);
       [f, ...all('*', f)].forEach((x, i) => { const look = i ? getComputedStyle(theirs[i - 1]) : css;
-        ['backgroundColor', 'color', 'font', 'padding', 'border', 'boxSizing', 'textAlign', 'display', 'alignItems', 'justifyContent', 'flexDirection'].forEach(k => { x.style[k] = look[k]; }); });
+        ['backgroundColor', 'color', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'padding', 'border', 'boxSizing', 'textAlign', 'display', 'alignItems', 'justifyContent', 'flexDirection'].forEach(k => { x.style[k] = look[k]; }); });
       Object.assign(f.style, { position: 'absolute', margin: '0', left: o.r.left - cr.left + 'px', top: o.r.top - cr.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       shell.appendChild(f); document.body.appendChild(shell);
       n.el.animate([{ opacity: 0 }, { opacity: 0 }], ms);
