@@ -50,7 +50,7 @@ they always did (rows only, no project-row restore).
 
 One book, one script. If a sheet is ever copied again, delete the copy's bound script
 immediately unless it is deliberately becoming the new home — a live second copy of the
-app pointing at different data is the same shape as `lean-rule-wip`, but worse, because
+app pointing at different data is the same shape as the old `lean-rule-wip` folder (now the `lean-rule-wip-archive` tag), but worse, because
 that one at least could not run.
 
 ## Deploying — and why there is no deployment
