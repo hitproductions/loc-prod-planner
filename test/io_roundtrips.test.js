@@ -161,6 +161,7 @@ function loadWithSheet(tabs) {
     normalizeProject, activeRows, readBookings,
     readProjectRows, rosterProblems, canonMixLevel_,
     plotAllUnplotted, relinkProjectBookings, orphanProjects_, refreshForcedNotes_,
+    refreshProjectOutputsFromBook_,
     widx,
     P_COL, P_HEADERS, E_HEADERS, P_OUTPUT_FIRST, P_OUTPUT_LAST, P_LAST };`);
   return { api: fn(...names.map(n => ctx[n])), stats };
@@ -379,6 +380,54 @@ console.log('Sheets round trips per operation');
   ok('and the ghost is gone',
      api.orphanProjects_(api.activeRows(api.readBookings()), api.readProjectRows()).length === 0,
      JSON.stringify(api.orphanProjects_(api.activeRows(api.readBookings()), api.readProjectRows())));
+}
+
+// ---- the sheet menu keeps up with the planner (2027-01-02) --------------------
+// Plot all unplotted rows read neither the phase dates nor Status, and the double-booked
+// flags counted any second booking row, under a limit that has been 3 projects since
+// 2026-10-29.
+{
+  const W = 31, d = s => new Date(s + 'T00:00:00Z');
+  const projRow = o => { const r = new Array(W).fill('');
+    Object.assign(r, { 1: 'Netflix', 3: '1/0/0', 4: 'Advanced', 5: 'No', 6: 'No', 7: 'No',
+                       8: 'Auto', 9: 'Auto', 10: 'Auto', 11: 'Auto', 21: false });
+    Object.entries(o).forEach(([c, v]) => { r[c - 1] = v; }); return r; };
+
+  console.log('\nPlot all unplotted rows');
+  const tabs = buildTabs();
+  tabs.Projects.push(projRow({ 1: 'Dated Show', 3: d('2027-06-30'), 25: d('2027-05-03'), 26: d('2027-05-21'), 31: 'Blue  Box' }));
+  tabs.Projects.push(projRow({ 1: 'Cancelled Show', 3: d('2027-06-30'), 23: 'Cancelled' }));
+  const { api, stats } = loadWithSheet(tabs);
+  const read = api.readProjectRows().find(p => p.project_title === 'Dated Show');
+  ok('reads the phase dates and series', read.dub_from === '2027-05-03' && read.dub_to === '2027-05-21' && read.series === 'Blue Box',
+     JSON.stringify(read));
+  stats.uiAnswer = 1;
+  api.plotAllUnplotted();
+  api.ioInvalidate();
+  const rows = api.activeRows(api.readBookings());
+  const dub = rows.filter(b => b.project === 'Dated Show');
+  ok('plots a dated project on its own dates, not its week count',
+     dub.length && dub.every(b => b.phase === 'Dub') && dub.map(b => b.start_date).sort()[0] === '2027-05-03' &&
+     dub.map(b => b.end_date).sort().pop() === '2027-05-23', JSON.stringify(dub.map(b => [b.start_date, b.end_date])));
+  ok('and leaves a cancelled row alone', !rows.some(b => b.project === 'Cancelled Show'));
+
+  console.log('\nDouble-booked flags count projects against the limit of 3');
+  const t2 = buildTabs();
+  const bk = (p, e) => [p, 'Dub', e, d('2027-03-01'), d('2027-03-07'), 'auto', '', ''];
+  // Kyle on 3 projects (within the limit); Josiah on 4 (one over), Q4 on two rows.
+  t2.Bookings = [t2.Bookings[0], bk('P1', 'Kyle'), bk('P2', 'Kyle'), bk('P3', 'Kyle'),
+    bk('Q1', 'Josiah'), bk('Q2', 'Josiah'), bk('Q3', 'Josiah'), bk('Q4', 'Josiah'), bk('Q4', 'Josiah')];
+  t2.Projects.push(projRow({ 1: 'P1', 3: d('2027-04-30') }), projRow({ 1: 'Q1', 3: d('2027-04-30') }));
+  const s2 = loadWithSheet(t2).api;
+  s2.refreshForcedNotes_();
+  const noteOf = (p, i) => t2.Bookings.filter(r => r[0] === p)[i || 0][6];
+  ok('three projects in a week is not double-booked', ['P1', 'P2', 'P3'].every(p => !/DOUBLE/.test(noteOf(p))),
+     JSON.stringify(t2.Bookings.slice(1).map(r => r[6])));
+  ok('four is, on every row that week', ['Q1', 'Q2', 'Q3', 'Q4'].every(p => /DOUBLE/.test(noteOf(p))) && /DOUBLE/.test(noteOf('Q4', 1)));
+  s2.refreshProjectOutputsFromBook_(['P1', 'Q1']);
+  const projNotes = t => t2.Projects.find(r => r[0] === t).join(' ');
+  ok('the project warning agrees', !/Double-booked/.test(projNotes('P1')) && /Double-booked/.test(projNotes('Q1')),
+     projNotes('P1') + ' | ' + projNotes('Q1'));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

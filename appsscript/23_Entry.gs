@@ -21,7 +21,9 @@ function plotAllUnplotted() {
 
     // A row counts as unplotted when it has a title but no Plotted stamp.
     var candidates = readProjectRows().filter(function (p) {
-      return p.project_title && !p.plotted;
+      // A row with a Status (Cancelled, Complete) is closed: the planner never re-plans it,
+      // so neither does this.
+      return p.project_title && !p.plotted && !p.status;
     });
     if (!candidates.length) {
       ss().toast('Every project row already has a Plotted date. Nothing to do.', 'Nothing to plot', 6);
