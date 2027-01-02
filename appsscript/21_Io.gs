@@ -225,6 +225,10 @@ function refreshProjectOutputsFromBook_(titles) {
   var wanted = {};
   (titles || []).forEach(function (t) { wanted[String(t).trim()] = true; });
   var live = activeRows(readBookings());
+  // Projects per engineer-week, against PROJECT_LIMIT (Rudolf, 2026-10-29) -- the same
+  // count the planner's overlap figures use. It used to flag any second booking row,
+  // which under a limit of 3 called ordinary work double-booked. (Reviewed 2027-01-02.)
+  var perWeek = jobsByEngineerWeek(live);
   var rows = readProjectRows();
   var n = 0;
 
@@ -243,11 +247,7 @@ function refreshProjectOutputsFromBook_(titles) {
     // from the weeks, not the note — see doubledProjects_
     var forced = mine.some(function (b) {
       for (var w = widx(b.start_date); w <= widx(b.end_date); w++) {
-        var n = 0;
-        live.forEach(function (o) {
-          if (o.engineer === b.engineer && widx(o.start_date) <= w && w <= widx(o.end_date)) n++;
-        });
-        if (n > 1) return true;
+        if (depthOf(perWeek[b.engineer + '|' + w]) >= 2) return true;
       }
       return false;
     });
@@ -293,16 +293,11 @@ function refreshForcedNotes_() {
   var notes = col.getValues();
 
   var live = activeRows(readBookings());
-  var per = {};
-  live.forEach(function (b) {
-    weeksOf(b).forEach(function (w) {
-      var k = b.engineer + '|' + w;
-      (per[k] = per[k] || []).push(b.row_number);
-    });
-  });
+  // Over PROJECT_LIMIT projects that week, as above -- not merely a second row.
+  var per = jobsByEngineerWeek(live);
   var doubled = {};
   Object.keys(per).forEach(function (k) {
-    if (per[k].length > 1) per[k].forEach(function (rn) { doubled[rn] = true; });
+    if (depthOf(per[k]) >= 2) per[k].rows.forEach(function (b) { doubled[b.row_number] = true; });
   });
 
   var changed = 0;
@@ -392,6 +387,15 @@ function readProjectRowsUncached_() {
       plotted: String(r[P_COL.PLOTTED - 1] || '').trim(),
       locked: /^(yes|true)$/i.test(String(r[P_COL.LOCKED - 1] || '').trim()),
       notes: String(r[P_COL.NOTES - 1] || '').trim(),
+      // Read since 2027-01-02. Without the phase dates, Plot all unplotted rows planned
+      // from week counts and ignored the dates typed in; without Status it would plot a
+      // cancelled row. Blank cells read as '', which the engine takes as "no date".
+      dub_from: isoFromCell(r[P_COL.DUB_START - 1]), dub_to: isoFromCell(r[P_COL.DUB_END - 1]),
+      edit_from: isoFromCell(r[P_COL.EDIT_START - 1]), edit_to: isoFromCell(r[P_COL.EDIT_END - 1]),
+      mix_from: isoFromCell(r[P_COL.MIX_START - 1]), mix_to: isoFromCell(r[P_COL.MIX_END - 1]),
+      status: String(r[P_COL.STATUS - 1] || '').trim(),
+      completed: isoFromCell(r[P_COL.COMPLETED - 1]),
+      series: String(r[P_COL.SERIES - 1] || '').trim().replace(/\s+/g, ' '),
       _row: P_HEADER_ROW + 1 + i,
     });
   });
