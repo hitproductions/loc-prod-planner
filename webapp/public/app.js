@@ -34,12 +34,19 @@ async function loadSchedule() {
   paint();
 }
 
+// A reply that is not JSON (Cloud Run's own 502/504 page, a 413 from the proxy) used to
+// throw here, and a button disabled while it waited stayed disabled. It now comes back as
+// an ordinary failure, so the caller shows the error and puts the button back.
+// (Reviewed 2027-01-02.)
+const readReply = r => r.json().catch(() => ({ ok: false,
+  error: `The server did not answer properly (${r.status}). Try again in a moment.` }));
+
 async function get(path) {
   const t0 = performance.now();
   const r = await fetch(requestUrl(path));
   // The Google sign-in lapsed: reloading shows the sign-in page.
   if (r.status === 401) { window.location.reload(); return new Promise(() => {}); }
-  const body = await r.json();
+  const body = await readReply(r);
   LAST_MS = performance.now() - t0;
   return body;
 }
@@ -671,11 +678,14 @@ function runsCell(p) {
   const ds = ['dub', 'edit', 'mix'].map(k => [k, p.dates && p.dates[k]]).filter(([, d]) => d && d.from && d.to);
   if (!ds.length) return '<span class="muted-inline">\u2014</span>';
   const from = ds.map(([, d]) => d.from).sort()[0], to = ds.map(([, d]) => d.to).sort().pop();
-  const weeks = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 86400000 + 1) / 7;
+  // Calendar weeks touched, Monday to Sunday, as every other week count in the app. Days
+  // divided by seven said "0 wks" for a Monday-to-Wednesday job.
+  const weeks = Math.round((DATES.mondayOf(Date.parse(to + 'T00:00:00Z')) -
+    DATES.mondayOf(Date.parse(from + 'T00:00:00Z'))) / (7 * DATES.DAYMS)) + 1;
   const tip = ds.map(([k, d]) => PH_WORD[k] + ' ' + shortDate(d.from) + ' \u2013 ' + shortDate(d.to)).join(' \u00b7 ');
   return `<span class="runs" title="${esc(tip)}">` +
     `${esc(shortDate(from))} \u2013 ${esc(shortDate(to))}</span>` +
-    `<span class="muted-inline"> \u00b7 ${Math.round(weeks)} wk${Math.round(weeks) === 1 ? '' : 's'}</span>`;
+    `<span class="muted-inline"> \u00b7 ${weeks} wk${weeks === 1 ? '' : 's'}</span>`;
 }
 
 function renderProjects() {
@@ -1047,7 +1057,7 @@ function renderHistory() {
 
     const rows = [];
     d.moved.forEach(m => rows.push([m.project, m.phase, m.start_date,
-      `${m.from} \u2192 <b>${esc(m.engineer)}</b>`]));
+      `${esc(m.from)} \u2192 <b>${esc(m.engineer)}</b>`]));
     d.added.forEach(a => rows.push([a.project, a.phase, a.start_date,
       `<span class="chip">added</span> ${esc(a.engineer)}`]));
     d.removed.forEach(r => rows.push([r.project, r.phase, r.start_date,
@@ -1796,7 +1806,9 @@ function openCal(box, anchor, done) {
 function drawCal() {
   const { el, box, y, m } = CAL;
   const chosen = parseDay(box.value);
-  const today = Date.parse(BOOT.today_week + 'T00:00:00Z') + ((new Date().getDay() + 6) % 7) * DAYMS;
+  // The server's today (Manila), not this computer's weekday, so the highlight agrees with
+  // the rest of the app on a laptop set to another time zone.
+  const today = Date.parse(BOOT.today + 'T00:00:00Z');
   // Monday-first, as the app's weeks are.
   const first = Date.UTC(y, m, 1);
   const start = first - ((new Date(first).getUTCDay() + 6) % 7) * DAYMS;
@@ -2369,7 +2381,7 @@ async function post(path, body) {
     body: JSON.stringify({ ...body, mode: MODE, from: RANGE.from, to: RANGE.to }) });
 
   if (r.status === 401) { window.location.reload(); return new Promise(() => {}); }
-  const out = await r.json();
+  const out = await readReply(r);
   LAST_MS = performance.now() - t0;
   return out;
 }
