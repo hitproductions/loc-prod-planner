@@ -24,3 +24,6 @@ key.json
 .env.*
 !.env.example
 __pycache__/
+
+# repomix bundles (generated, not source)
+repomix-*.md
