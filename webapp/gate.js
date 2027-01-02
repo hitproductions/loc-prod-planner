@@ -58,12 +58,43 @@ const PAGE = (msg) => `<!doctype html><meta charset="utf-8">
   <button type="submit">Open</button>
 </form>`;
 
+// Wrong passwords per address. Ten in 15 minutes and that address waits out the rest of
+// the window; a right one clears it. In memory, which is enough for one instance.
+// Only matters where PLANNER_PASSWORD is set; production signs in with Google.
+// (Reviewed 2027-01-02.)
+const FAIL_LIMIT = 10, FAIL_WINDOW_MS = 15 * 60 * 1000, FAIL_KEEP = 5000;
+const FAILS = new Map();                       // address -> { n, since }
+// The LAST x-forwarded-for entry: the proxy appends the real address, and anything before
+// it was written by the client. Off a proxy, the socket's own address.
+function addressOf(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+  return fwd.length ? fwd[fwd.length - 1] : (req.socket && req.socket.remoteAddress) || '';
+}
+function blocked(ip, now) {
+  const f = FAILS.get(ip);
+  if (f && now - f.since > FAIL_WINDOW_MS) { FAILS.delete(ip); return false; }
+  return !!f && f.n >= FAIL_LIMIT;
+}
+function failed(ip, now) {
+  const f = FAILS.get(ip);
+  if (f) f.n++;
+  else {
+    if (FAILS.size >= FAIL_KEEP) FAILS.delete(FAILS.keys().next().value);
+    FAILS.set(ip, { n: 1, since: now });
+  }
+}
+
 // Returns true when the request may proceed. Otherwise it has already answered.
 async function gate(req, res, url, readBody) {
   const secret = process.env.PLANNER_PASSWORD;
   if (!secret) return true;                        // gate disabled
 
   if (url.pathname === '/login' && req.method === 'POST') {
+    const ip = addressOf(req), now = Date.now();
+    if (blocked(ip, now)) {
+      res.writeHead(429, { 'content-type': 'text/html; charset=utf-8', 'retry-after': String(FAIL_WINDOW_MS / 1000) });
+      return res.end(PAGE('Too many wrong passwords. Try again in 15 minutes.')), false;
+    }
     let given = '';
     try {
       const raw = await readBody(req, true);
@@ -71,9 +102,11 @@ async function gate(req, res, url, readBody) {
     } catch (e) { given = ''; }
 
     if (!same(given, secret)) {
+      failed(ip, now);
       res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(PAGE('Wrong password.')), false;
     }
+    FAILS.delete(ip);
     const exp = Math.floor(Date.now() / 1000) + MAX_AGE;
     // Secure is set whenever the request arrived over HTTPS — Cloud Run terminates TLS
     // and says so in x-forwarded-proto. On plain http (a LAN box) it must be omitted or
@@ -99,4 +132,4 @@ async function gate(req, res, url, readBody) {
   return res.end(PAGE('')), false;
 }
 
-module.exports = { gate, sign, valid };
+module.exports = { gate, sign, valid, _fails: FAILS };

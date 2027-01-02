@@ -526,28 +526,36 @@ const server = http.createServer(async (req, res) => {
                  'editing app.' }));
       }
       const body = await readBody(req);
-      const book = await store.get();
-      const pages = pagesOf(book, req), lacking = access.lacks(pages, url.pathname.replace('/api/', ''), body);
-      if (lacking) return send(res, 403, JSON.stringify({ ok: false, readonly: true, error: noEdit(lacking) }));
-      // req too: the re-plan stash is kept per signed-in person, so both halves of the
-      // preview/apply pair know whose preview it is. Every other action ignores it.
-      const result = await action(book, body, req);
-      // A change is written to the source before anything is reported as done, so a
-      // failed write can never leave the app showing a state the sheet does not have.
-      if (result.ok && result.change) {
-        await store.write(result.change, { action: url.pathname.replace('/api/', ''),
-                                           summary: describe(url.pathname, result),
-                                           by: req.googleUser ? req.googleUser.email
-                                             : (req.plannerUser && req.plannerUser.login) || '',
-                                           revert: result.revert });
-        const next = await store.get(true);
-        result.boot = bootFor(next, req);
-        if (access.sees(pagesOf(next, req), 'team'))
-          result.schedule = api.schedule(next, { mode: body.mode, from: body.from, to: body.to });
-      }
+      // Read, decide and write under one lock, so a second save waits for the first and
+      // works from the book the first one left. The re-plan PREVIEW stays outside it: it
+      // writes nothing, and holding every save behind a seven-second solve would be worse
+      // than the race. Its Apply is checked against the book's version instead.
+      const locked = url.pathname === '/api/replan' ? fn => fn() : store.lock;
+      const out = await locked(async () => {
+        const book = await store.get();
+        const pages = pagesOf(book, req), lacking = access.lacks(pages, url.pathname.replace('/api/', ''), body);
+        if (lacking) return { status: 403, body: { ok: false, readonly: true, error: noEdit(lacking) } };
+        // req too: the re-plan stash is kept per signed-in person, so both halves of the
+        // preview/apply pair know whose preview it is. Every other action ignores it.
+        const result = await action(book, body, req);
+        // A change is written to the source before anything is reported as done, so a
+        // failed write can never leave the app showing a state the sheet does not have.
+        if (result.ok && result.change) {
+          await store.write(result.change, { action: url.pathname.replace('/api/', ''),
+                                             summary: describe(url.pathname, result),
+                                             by: req.googleUser ? req.googleUser.email
+                                               : (req.plannerUser && req.plannerUser.login) || '',
+                                             revert: result.revert });
+          const next = await store.get(true);
+          result.boot = bootFor(next, req);
+          if (access.sees(pagesOf(next, req), 'team'))
+            result.schedule = api.schedule(next, { mode: body.mode, from: body.from, to: body.to });
+        }
+        return { status: result.denied ? 403 : 200, body: result };
+      });
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       res.setHeader('server-timing', `app;dur=${ms.toFixed(1)}`);
-      return send(res, result.denied ? 403 : 200, JSON.stringify(result));
+      return send(res, out.status, JSON.stringify(out.body));
     }
     // static client
     // A read-only instance IS the engineer view, so it serves that page at every path.

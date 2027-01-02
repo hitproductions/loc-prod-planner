@@ -8,6 +8,10 @@ const crypto = require('crypto');
 const fs = require('fs');
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+// Every call to Google gives up after this. Without it a stalled connection held the
+// request, and any save waiting behind it, open until Cloud Run cut it off at 120 s.
+// (Reviewed 2027-01-02.)
+const FETCH_TIMEOUT_MS = Number(process.env.PLANNER_GOOGLE_TIMEOUT_MS || 20000);
 const b64url = buf => Buffer.from(buf).toString('base64')
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -88,6 +92,7 @@ function createAuth(keyPath, scope) {
 
     const res = await fetch(TOKEN_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt,
@@ -114,11 +119,24 @@ function createAuth(keyPath, scope) {
     let res, body;
     for (let i = 1; ; i++) {
       const t = await accessToken();
-      res = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
-        ...init,
+      try {
+        res = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
+          ...init,
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: { ...(init && init.headers), authorization: `Bearer ${t}`,
                    'content-type': 'application/json' },
-      });
+        });
+      } catch (e) {
+        // A timeout is treated like a 5xx: a read is tried again, a write is not (it may
+        // have landed).
+        if (!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'))) throw e;
+        if (i >= attempts) {
+          throw new Error(`Google Sheets did not answer within ${FETCH_TIMEOUT_MS / 1000} s.` +
+            (method === 'GET' ? '' : ' The change may or may not have been saved: refresh to check.'));
+        }
+        await new Promise(r => setTimeout(r, 200 * i));
+        continue;
+      }
       body = await res.json().catch(() => ({}));
       if (res.ok) return body;
       const transient = res.status === 429 || res.status >= 500;

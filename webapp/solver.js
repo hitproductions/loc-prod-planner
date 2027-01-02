@@ -18,6 +18,11 @@ const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
 const DEFAULT_RESTARTS = Number(process.env.PLANNER_SEARCH || 1000);
+// A solve normally takes about 7 s. One that runs past this is stuck: it is stopped so
+// the re-plans queued behind it (server.js solveShared) can run. Under Cloud Run's 120 s
+// request limit, so the person waiting sees this error rather than a dropped connection.
+// (Reviewed 2027-01-02.)
+const SOLVE_TIMEOUT_MS = Number(process.env.PLANNER_SOLVE_TIMEOUT_MS || 90000);
 
 if (!isMainThread) {
   const { loadAppsScript } = require('../core/engine.js');
@@ -53,12 +58,17 @@ function inputFor(book, todayISO, restarts) {
 // waits forever on a thread that has gone.
 function solveReplan(book, todayISO, opts) {
   const restarts = (opts && opts.restarts) || DEFAULT_RESTARTS;
+  const timeoutMs = (opts && opts.timeoutMs) || SOLVE_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
     const w = new Worker(path.join(__dirname, 'solver.js'), {
       workerData: inputFor(book, todayISO, restarts),
     });
     let settled = false;
-    const done = fn => (...a) => { if (!settled) { settled = true; fn(...a); } };
+    const done = fn => (...a) => { if (!settled) { settled = true; clearTimeout(timer); fn(...a); } };
+    const timer = setTimeout(() => {
+      fail(new Error(`The re-plan took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Try again.`));
+      w.terminate();
+    }, timeoutMs);
     const ok = done(resolve), fail = done(reject);
     w.on('message', m => { m.ok ? ok(m.result) : fail(new Error(m.error)); w.terminate(); });
     w.on('error', fail);
@@ -66,4 +76,4 @@ function solveReplan(book, todayISO, opts) {
   });
 }
 
-module.exports = { solveReplan, inputFor, DEFAULT_RESTARTS };
+module.exports = { solveReplan, inputFor, DEFAULT_RESTARTS, SOLVE_TIMEOUT_MS };
