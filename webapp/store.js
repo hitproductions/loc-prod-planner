@@ -28,29 +28,48 @@ function createStore(sourceName, opts) {
   let events = null, eventsAt = 0;
   let loadedAt = 0;
   let inflight = null;
+  let writes = 0;          // bumped by every write, so a read that straddles one is thrown away
   // Bumped on every load and every write. A re-plan is previewed against one book and
   // applied against whatever the book is by then — if those differ, the plan the user
   // agreed to is not the plan that would land, and applying it anyway is how you get a
   // schedule nobody chose.
   let version = 0;
 
+  // Saves one at a time. Each save reads the book, works out a change and writes it; two
+  // running side by side both read the same book, so two new projects took the same row
+  // and two rollbacks both undid "the last change". The app runs as one instance
+  // (deploy/cloudrun.sh --max-instances 1), so a lock in memory covers every writer.
+  // (Reviewed 2027-01-02.)
+  let tail = Promise.resolve();
+  function lock(fn) {
+    const run = tail.then(() => fn());
+    tail = run.catch(() => {});      // one failed save must not block the next
+    return run;
+  }
+
   // One refresh at a time. Without this a burst of requests on a cold store each start
   // their own read of the same spreadsheet.
   async function load() {
     if (inflight) return inflight;
-    inflight = (async () => {
+    const mine = (async () => {
+      const gen = writes;
       const fresh = await source.read();
+      // A write landed while this read was in flight, so what it read is already old.
+      // Read again rather than hand the next save the book from before the last one.
+      if (gen !== writes) { if (inflight === mine) inflight = null; return load(); }
       book = fresh;
       loadedAt = Date.now();
       version++;
-      inflight = null;
+      if (inflight === mine) inflight = null;
       return book;
-    })().catch(e => { inflight = null; throw e; });
+    })().catch(e => { if (inflight === mine) inflight = null; throw e; });
+    inflight = mine;
     return inflight;
   }
 
   return {
     name: sourceName,
+    lock,
     // `force` skips the TTL — used after a write, and by an explicit Refresh.
     async get(force) {
       if (force || !book || Date.now() - loadedAt > ttlMs) await load();
@@ -72,6 +91,8 @@ function createStore(sourceName, opts) {
                      ' — those values were not written');
       }
       book = null;
+      writes++;
+      inflight = null;    // a read started before this write must not become the book
       events = null;      // an entry is about to be appended
       version++;
       if (meta && source.appendEvent) {

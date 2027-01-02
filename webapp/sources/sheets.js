@@ -213,9 +213,13 @@ function createSheetsSource(opts) {
       throw new Error('The Projects tab has no "Project" column in row 2. Row 1 is the ' +
         'banner; the headers belong on row 2.');
     }
+    // The sheet row is taken BEFORE blank rows are dropped. Counting after the filter put
+    // every project below a blank row one row too high, so a save overwrote its neighbour
+    // (Bookings already did this the right way round). (Reviewed 2027-01-02.)
     const projects = pRows.slice(HEADER_ROW.Projects)
-      .filter(r => String(r[0] || '').trim())
-      .map((r, i) => {
+      .map((r, i) => [r, HEADER_ROW.Projects + 1 + i])
+      .filter(([r]) => String(r[0] || '').trim())
+      .map(([r, sheetRow]) => {
         const phases = String(p(r, 'Phases D/E/M') || '').split('/');
         return {
           project_title: String(p(r, 'Project')).trim(),
@@ -256,7 +260,7 @@ function createSheetsSource(opts) {
           status: String(p(r, 'Status') || '').trim(),
           completed: isoFrom(p(r, 'Completed')),
           locked: /^(yes|true)$/i.test(String(p(r, 'Locked') || '').trim()) || p(r, 'Locked') === true,
-          _row: HEADER_ROW.Projects + 1 + i,
+          _row: sheetRow,
         };
       });
 
@@ -286,7 +290,9 @@ function createSheetsSource(opts) {
     projectsMeta = {
       header: pRows[HEADER_ROW.Projects - 1] || [],
       rowOf: projects.reduce((m, p) => { m[p.project_title] = p._row; return m; }, {}),
-      nextRow: HEADER_ROW.Projects + 1 + projects.length,
+      // After the last row Google returned (it trims trailing empty rows), never over one.
+      // A blank row in the middle is left blank rather than reused: it may be deliberate.
+      nextRow: Math.max(pRows.length + 1, HEADER_ROW.Projects + 1),
     };
 
     // ---- Access (optional). With the tab, only its emails get the planner and engineers get
